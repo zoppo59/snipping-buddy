@@ -543,14 +543,15 @@ class Palette : SchwebeFenster
             werkzeuge.Add(b);
         }
 
-        fuellen = Knopf("", 52, 84, 40, 34);
+        fuellen = Knopf("", 140, 84, 40, 34);
         Bitmap quadrat = new Bitmap(Px(16), Px(14));
         using (Graphics g = Graphics.FromImage(quadrat)) g.Clear(Color.Gainsboro);
         fuellen.Image = quadrat;
         tipp.SetToolTip(fuellen, "Füllung für Formen an/aus  [F oder Alt+F]");
         fuellen.Click += delegate { haupt.FuellungUmschalten(); };
 
-        Beschriftung("B Unschärfe · F Füllen", 96, 87, 175);
+        Beschriftung("B Unschärfe", 50, 87, 88);
+        Beschriftung("F Füllen", 182, 87, 72);
 
         for (int i = 0; i < Fenster.Farben.Length; i++)
         {
@@ -605,11 +606,11 @@ class Palette : SchwebeFenster
 
         Knopf("Tastenkürzel …", 8, 308, 263, 28).Click += delegate { haupt.KuerzelEinstellen(); };
 
-        hilfe.SetBounds(Px(8), Px(344), Px(264), Px(92));
+        hilfe.SetBounds(Px(8), Px(344), Px(264), Px(110));
         hilfe.ForeColor = Color.Silver;
         hilfe.Font = new Font("Segoe UI", 12 * f, GraphicsUnit.Pixel);
         Controls.Add(hilfe);
-        ClientSize = new Size(Px(279), Px(440));
+        ClientSize = new Size(Px(279), Px(458));
     }
 
     int Px(int v) { return (int)(v * f); }
@@ -657,14 +658,15 @@ class Palette : SchwebeFenster
         string a;
         if (tippt) a = "Klick/Pfeile: Marke · Enter: neue Zeile\nStrg+V: einfügen · Esc: Text fertig";
         else if (w == Werkzeug.Auswahl) a = "Ziehen: verschieben · gelbe Punkte: Größe\nEntf: löschen · Strg+Z: zurück";
-        else if (w == Werkzeug.Text) a = "Klicken und schreiben\nMausrad: Textgröße";
+        else if (w == Werkzeug.Text) a = "Klicken und schreiben\nEnter: neue Zeile";
         else if (w == Werkzeug.Sprechblase) a = "An der Spitze klicken, ziehen, loslassen\nGelbe Punkte: Größe und Spitze";
-        else if (w == Werkzeug.Linie || w == Werkzeug.Pfeil || w == Werkzeug.Doppelpfeil) a = "Umschalt: 45°-Schritte\nMausrad: Strich dicker/dünner";
+        else if (w == Werkzeug.Linie || w == Werkzeug.Pfeil || w == Werkzeug.Doppelpfeil) a = "Umschalt: 45°-Schritte";
         else if (w == Werkzeug.Unschaerfe) a = "Bereich aufziehen, er wird verwischt\nMausrad: stärker / schwächer";
-        else if (w == Werkzeug.Haken) a = "Klicken setzt ein Häkchen, Aufziehen bestimmt die Größe\nMausrad: Strich";
-        else if (w == Werkzeug.Freihand) a = "Mit gedrückter Maustaste zeichnen\nMausrad: Strich dicker/dünner";
-        else a = "Umschalt: Quadrat / Kreis\nMausrad: Strich dicker/dünner";
-        return a + (tippt ? "\nFarbe: Strg+Umschalt+1–7" : "\nFarbe: 1–7 · M: bewegen · T: Text · F: füllen") + "\nReihe 1: Alt+1–6 · Reihe 2: Strg+1–6\nTab: Optionen wählen, Enter: auslösen";
+        else if (w == Werkzeug.Haken) a = "Klicken setzt ein Häkchen, Aufziehen bestimmt die Größe";
+        else if (w == Werkzeug.Freihand) a = "Mit gedrückter Maustaste zeichnen";
+        else a = "Umschalt: Quadrat / Kreis";
+        string rad = w == Werkzeug.Unschaerfe ? "" : "\nMausrad: Linienstärke, bei Text die Größe";
+        return a + rad + (tippt ? "\nFarbe: Strg+Umschalt+1–7" : "\nFarbe: 1–7 · M: bewegen · T: Text · F: füllen") + "\nReihe 1: Alt+1–6 · Reihe 2: Strg+1–6\nTab: Optionen wählen, Enter: auslösen";
     }
 
     void Anzeige(Label l, int x, int y, int b)
