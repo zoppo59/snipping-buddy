@@ -8,6 +8,12 @@ Kleines Windows-Werkzeug, um **vor** der Aufnahme auf den Bildschirm zu schreibe
 - Palette, die auf dem Screenshot nicht zu sehen ist
 - Beendet sich selbst, sobald die Aufnahme in der Zwischenablage liegt
 
+## Schön schlank
+
+- Eine einzige kleine `.exe` aus einer Quelltextdatei, ohne Installation und ohne Zusatzpakete
+- **Kein Hintergrundprozess**, kein Autostart, kein Symbol im Infobereich: Das Werkzeug läuft nur, solange du es benutzt
+- Auch das Tastenkürzel braucht nichts im Hintergrund, Windows selbst startet das Programm
+
 ## Bauen
 
 Kein Zusatzprogramm nötig, der C#-Compiler von Windows genügt:
@@ -20,9 +26,29 @@ Das ergibt `snipping-buddy.exe`. Die Datei kann an einen beliebigen Ort kopiert 
 
 Voraussetzung: Windows 10 (ab Version 2004) oder Windows 11.
 
+## An die Taskleiste anheften
+
+Zuerst eine Desktop-Verknüpfung anlegen (Rechtsklick auf `snipping-buddy.exe` → *Senden an* → *Desktop*) und sie `snipping-buddy` nennen. Dann die Verknüpfung auf die Taskleiste ziehen, oder Rechtsklick → **An Taskleiste anheften** (eventuell unter *Weitere Optionen anzeigen*).
+
+**Die Verknüpfung trotzdem auf dem Desktop lassen.** Die Taskleiste legt sich eine eigene Kopie an, das Tastenkürzel hängt aber an der Desktop-Verknüpfung. Ohne sie funktioniert das Kürzel nicht mehr.
+
+War schon eine ältere Version angeheftet, diese vorher lösen.
+
 ## Start per Tastenkürzel
 
-In der Palette auf **Tastenkürzel …** klicken und die gewünschte Kombination drücken (Strg+Alt, Strg+Umschalt oder F1–F12). Das Kürzel wird in der Desktop-Verknüpfung `snipping-buddy` gespeichert, es läuft nichts im Hintergrund. Die Verknüpfung muss deshalb auf dem Desktop bleiben.
+1. snipping-buddy starten und in der Palette auf **Tastenkürzel …** klicken.
+2. Die gewünschte Kombination drücken, z. B. `Strg`+`Alt`+`S`.
+3. **Speichern** und das Werkzeug mit `Esc` schließen.
+
+Möglich sind `Strg`+`Alt`, `Strg`+`Umschalt` oder `F1`–`F12`. Kombinationen wie `Strg`+`Alt`+`Q` oder `E` werden abgelehnt, weil sie auf deutschen Tastaturen Zeichen wie `@` und `€` erzeugen. Mit **Kein Kürzel** wird es wieder entfernt.
+
+- Das Kürzel wird in der Desktop-Verknüpfung `snipping-buddy` gespeichert.
+- Windows braucht bei solchen Kürzeln manchmal ein bis zwei Sekunden.
+- Reagiert es nicht, einmal ab- und wieder anmelden. Bleibt es dabei, belegt vermutlich ein anderes Programm dieselbe Kombination.
+
+## Symbol
+
+Ein orangefarbenes T, von dem ein Pfeil auf eine Schere im Auswahlrahmen zeigt. `icon-zeichnen.ps1` erzeugt daraus die Datei `icon.ico`. Zeigt Windows nach einem Update noch das alte Bild, liegt das am Symbol-Zwischenspeicher: ab- und wieder anmelden, an der Taskleiste lösen und neu anheften.
 
 ## Bedienung
 
