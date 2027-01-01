@@ -43,3 +43,7 @@ An den gelben Punkten lassen sich Größe, Pfeilenden und die Zacke der Sprechbl
 ## Prüflauf
 
 `snipping-buddy.exe --test <Ordner>` spielt Mausaktionen ohne sichtbares Fenster nach und schreibt Testbilder und ein Protokoll in den Ordner.
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE).
