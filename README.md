@@ -16,6 +16,12 @@ Kleines Windows-Werkzeug, um **vor** der Aufnahme auf den Bildschirm zu schreibe
 
 *Die Bilder zeigen die Ausgabe des Werkzeugs auf einem erfundenen Beispielfenster.*
 
+## Herunterladen
+
+**[snipping-buddy.exe herunterladen](https://github.com/zoppo59/snipping-buddy/releases/latest)** (unter *Assets*), doppelklicken, fertig.
+
+Ob die Datei unverändert ist, lässt sich mit dem SHA-256-Wert prüfen; die Anleitung steht beim jeweiligen Release.
+
 ## Schön schlank
 
 - Eine einzige kleine `.exe` aus einer Quelltextdatei, ohne Installation und ohne Zusatzpakete
