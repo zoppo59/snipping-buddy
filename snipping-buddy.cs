@@ -543,24 +543,25 @@ class Palette : SchwebeFenster
             werkzeuge.Add(b);
         }
 
-        Beschriftung("Unschärfe (B)", 52, 87, 100);
+        fuellen = Knopf("", 52, 84, 40, 34);
+        Bitmap quadrat = new Bitmap(Px(16), Px(14));
+        using (Graphics g = Graphics.FromImage(quadrat)) g.Clear(Color.Gainsboro);
+        fuellen.Image = quadrat;
+        tipp.SetToolTip(fuellen, "Füllung für Formen an/aus  [F oder Alt+F]");
+        fuellen.Click += delegate { haupt.FuellungUmschalten(); };
+
+        Beschriftung("B Unschärfe · F Füllen", 96, 87, 175);
 
         for (int i = 0; i < Fenster.Farben.Length; i++)
         {
             Color c = Fenster.Farben[i];
-            Button b = Knopf("", 8 + i * 33, 126, 30, 28);
+            Button b = Knopf("", 8 + i * 38, 126, 35, 28);
             b.BackColor = c;
             b.Text = (i + 1).ToString();
             b.ForeColor = c.GetBrightness() < 0.45f ? Color.White : Color.Black;
             b.Click += delegate { haupt.SetzeFarbe(c); };
             farben.Add(b);
         }
-        fuellen = Knopf("", 239, 126, 30, 28);
-        Bitmap quadrat = new Bitmap(Px(16), Px(14));
-        using (Graphics g = Graphics.FromImage(quadrat)) g.Clear(Color.Gainsboro);
-        fuellen.Image = quadrat;
-        tipp.SetToolTip(fuellen, "Füllung für Formen an/aus");
-        fuellen.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Gefuellt = !s.Gefuellt; }); };
 
         Beschriftung("Strich", 8, 160, 42);
         Knopf("−", 50, 160, 28, 28).Click += delegate { haupt.Staerke(-1); };
@@ -663,7 +664,7 @@ class Palette : SchwebeFenster
         else if (w == Werkzeug.Haken) a = "Klicken setzt ein Häkchen, Aufziehen bestimmt die Größe\nMausrad: Strich";
         else if (w == Werkzeug.Freihand) a = "Mit gedrückter Maustaste zeichnen\nMausrad: Strich dicker/dünner";
         else a = "Umschalt: Quadrat / Kreis\nMausrad: Strich dicker/dünner";
-        return a + (tippt ? "\nFarbe: Strg+Umschalt+1–7" : "\nFarbe: 1–7 · M: bewegen · T: Text") + "\nReihe 1: Alt+1–6 · Reihe 2: Strg+1–6\nTab: Optionen wählen, Enter: auslösen";
+        return a + (tippt ? "\nFarbe: Strg+Umschalt+1–7" : "\nFarbe: 1–7 · M: bewegen · T: Text · F: füllen") + "\nReihe 1: Alt+1–6 · Reihe 2: Strg+1–6\nTab: Optionen wählen, Enter: auslösen";
     }
 
     void Anzeige(Label l, int x, int y, int b)
@@ -1051,6 +1052,8 @@ class Fenster : Form
         Anzeigen();
     }
 
+    public void FuellungUmschalten() { Aendern(delegate(Stil s) { s.Gefuellt = !s.Gefuellt; }); }
+
     public void SetzeFarbe(Color c) { Aendern(delegate(Stil s) { s.Farbe = c; }); }
 
     public void Waehle(Werkzeug w)
@@ -1376,6 +1379,7 @@ class Fenster : Form
             if (c == 'm') Waehle(Werkzeug.Auswahl);
             else if (c == 't') Waehle(Werkzeug.Text);
             else if (c == 'b') Waehle(Werkzeug.Unschaerfe);
+            else if (c == 'f') FuellungUmschalten();
             else if (c >= '1' && c <= '7') SetzeFarbe(Farben[c - '1']);
             return;
         }
@@ -1405,6 +1409,7 @@ class Fenster : Form
             return true;
         }
         if (mod == Keys.Alt && k == Keys.B) { Waehle(Werkzeug.Unschaerfe); return true; }
+        if (mod == Keys.Alt && k == Keys.F) { FuellungUmschalten(); return true; }
         // Alt+Nr: obere Werkzeugreihe, Strg+Nr: untere, Strg+Umschalt+Nr: Farbe (auch beim Tippen)
         if (mod == Keys.Alt && ziffer >= 0 && ziffer < 6) { Waehle((Werkzeug)ziffer); return true; }
         if (mod == Keys.Control && ziffer >= 0 && ziffer < 6) { Waehle((Werkzeug)(6 + ziffer)); return true; }
@@ -1665,6 +1670,10 @@ class Fenster : Form
         bool oben = werkzeug == Werkzeug.Rechteck;
         ProcessCmdKey(ref msg, Keys.Control | Keys.D6);
         log.Add("Alt+Nr obere, Strg+Nr untere Reihe: " + (oben && werkzeug == Werkzeug.Haken));
+        bool gefuellt = Aktuell.Gefuellt;
+        Tippe("f"); bool fTaste = Aktuell.Gefuellt != gefuellt;
+        ProcessCmdKey(ref msg, Keys.Alt | Keys.F);
+        log.Add("F und Alt+F schalten die Füllung: " + (fTaste && Aktuell.Gefuellt == gefuellt));
         ProcessCmdKey(ref msg, Keys.Control | Keys.Shift | Keys.D4);
         log.Add("Strg+Umschalt+Nr wählt Farbe: " + (stil.Farbe == Farben[3]));
         Ziehe(new Point(700, 360), new Point(700, 360));

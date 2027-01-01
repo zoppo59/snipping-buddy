@@ -87,6 +87,7 @@ Gefüllte Formen werden in der gewählten Farbe ausgemalt, die Deckkraft lässt 
 | `1` – `7` (beim Tippen `Strg`+`Umschalt`+Nr.) | Farbe |
 | `M` / `T` | Auswählen und verschieben / Text |
 | `B` oder `Alt`+`B` | Unschärfe |
+| `F` oder `Alt`+`F` | Füllung für Formen an/aus |
 | `Alt`+`1` … `6` | Obere Reihe: Auswählen, Text, Rechteck, rundes Rechteck, Ellipse, Wolke |
 | `Strg`+`1` … `6` | Untere Reihe: Sprechblase, Strich, Pfeil, Doppelpfeil, Freihand, Häkchen |
 | `Tab` / `Umschalt`+`Tab`, dann `Enter` | Durch die Palette wandern und auslösen |
