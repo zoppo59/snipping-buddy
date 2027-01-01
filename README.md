@@ -7,6 +7,7 @@ Kleines Windows-Werkzeug, um **vor** der Aufnahme auf den Bildschirm zu schreibe
 - Strich, Pfeil mit einer oder zwei Spitzen, Freihand, OK-Häkchen
 - Unschärfe zum Verwischen von Bereichen (Stärke über das Mausrad). Für Passwörter und andere Geheimnisse besser ein **gefülltes Rechteck** verwenden: Verwischtes lässt sich unter Umständen erraten
 - Palette, die auf dem Screenshot nicht zu sehen ist
+- Gelbe Leiste am oberen Rand, solange das Werkzeug läuft: Palette wieder öffnen oder beenden (ebenfalls nicht auf dem Screenshot)
 - Beendet sich selbst, sobald die Aufnahme in der Zwischenablage liegt
 
 ![Beispiel: Unschärfe, Pfeil, Text, Häkchen, Sprechblase und Rahmen auf einem Beispielfenster](bilder/beispiel.png)

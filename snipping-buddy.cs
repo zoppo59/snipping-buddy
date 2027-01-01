@@ -469,12 +469,43 @@ class Tastenlos : Button
     }
 }
 
-// Bedienleiste; sie ist für Bildschirmaufnahmen unsichtbar
-class Palette : Form
+// Kleine Fenster über dem Bild: Tastatur bleibt beim Text, auf Screenshots unsichtbar
+class SchwebeFenster : Form
 {
     [DllImport("user32.dll")]
     static extern bool SetWindowDisplayAffinity(IntPtr fenster, uint wert);
 
+    public SchwebeFenster()
+    {
+        AutoScaleMode = AutoScaleMode.None;
+        StartPosition = FormStartPosition.Manual;
+        TopMost = true;
+        ShowInTaskbar = false;
+    }
+
+    protected override bool ShowWithoutActivation { get { return true; } }
+
+    protected override CreateParams CreateParams
+    {
+        get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08000000; return c; } // WS_EX_NOACTIVATE
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x21) { m.Result = (IntPtr)3; return; } // WM_MOUSEACTIVATE -> MA_NOACTIVATE
+        base.WndProc(ref m);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        SetWindowDisplayAffinity(Handle, 0x11); // WDA_EXCLUDEFROMCAPTURE
+    }
+}
+
+// Bedienleiste mit Werkzeugen und Einstellungen
+class Palette : SchwebeFenster
+{
     public static readonly string[] Schriften = { "Segoe UI", "Arial", "Times New Roman", "Consolas", "Comic Sans MS", "Impact" };
 
     readonly float f = 1;
@@ -739,24 +770,47 @@ class Palette : Form
         Markiere(fuellen, s.Gefuellt);
     }
 
-    // Die Palette wird nie aktiv: Tastatur und Schreibmarke bleiben beim Text
-    protected override bool ShowWithoutActivation { get { return true; } }
-
-    protected override CreateParams CreateParams
+    // Das X blendet die Palette nur aus; zurück kommt sie über die gelbe Leiste
+    protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08000000; return c; } // WS_EX_NOACTIVATE
+        if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
+        base.OnFormClosing(e);
+    }
+}
+
+// Gelbe Leiste am oberen Rand, solange das Werkzeug läuft
+class Leiste : SchwebeFenster
+{
+    public Leiste(Fenster haupt)
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        BackColor = Color.FromArgb(255, 210, 40);
+        ForeColor = Color.Black;
+        float f;
+        using (Graphics g = CreateGraphics()) f = g.DpiX / 96f;
+        Font = new Font("Segoe UI", 13 * f, GraphicsUnit.Pixel);
+
+        Label l = new Label();
+        l.Text = "snipping-buddy ist aktiv";
+        l.Font = new Font(Font, FontStyle.Bold);
+        l.TextAlign = ContentAlignment.MiddleCenter;
+        l.SetBounds((int)(6 * f), (int)(4 * f), (int)(170 * f), (int)(26 * f));
+        Controls.Add(l);
+        Knopf("Palette", 182, 78, f).Click += delegate { haupt.PaletteZeigen(); };
+        Knopf("Beenden (Esc)", 266, 108, f).Click += delegate { haupt.Close(); };
+        ClientSize = new Size((int)(380 * f), (int)(34 * f));
     }
 
-    protected override void WndProc(ref Message m)
+    Button Knopf(string text, int x, int breite, float f)
     {
-        if (m.Msg == 0x21) { m.Result = (IntPtr)3; return; } // WM_MOUSEACTIVATE -> MA_NOACTIVATE
-        base.WndProc(ref m);
-    }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        SetWindowDisplayAffinity(Handle, 0x11); // WDA_EXCLUDEFROMCAPTURE
+        Button b = new Tastenlos();
+        b.Text = text;
+        b.SetBounds((int)(x * f), (int)(4 * f), (int)(breite * f), (int)(26 * f));
+        b.FlatStyle = FlatStyle.Flat;
+        b.BackColor = Color.White;
+        b.Cursor = Cursors.Hand;
+        Controls.Add(b);
+        return b;
     }
 }
 
@@ -886,7 +940,8 @@ class Fenster : Form
     Element aktiv;
     FormElement rahmen; // Sprechblase, deren Text gerade geschrieben wird
     Palette palette;
-    bool marke = true, hinweis = true;
+    Leiste leiste;
+    bool marke = true;
 
     // laufende Mausaktion
     int griff = -1;
@@ -1015,6 +1070,12 @@ class Fenster : Form
     {
         if (palette != null) palette.Zeige(werkzeug, Aktuell, aktiv is TextElement);
         Invalidate();
+    }
+
+    public void PaletteZeigen()
+    {
+        if (!palette.Visible) palette.Show(this);
+        Activate();
     }
 
     public void KuerzelEinstellen()
@@ -1182,7 +1243,6 @@ class Fenster : Form
             }
             elemente.Add(aktiv);
             neu = !(aktiv is TextElement);
-            hinweis = false;
         }
         Anzeigen();
     }
@@ -1351,8 +1411,8 @@ class Fenster : Form
         if (mod == (Keys.Control | Keys.Shift) && ziffer >= 0 && ziffer < Farben.Length) { SetzeFarbe(Farben[ziffer]); return true; }
         if (palette != null)
         {
-            if (k == Keys.Tab && (mod == Keys.None || mod == Keys.Shift)) { palette.Weiter(mod == Keys.Shift ? -1 : 1); return true; }
-            if (palette.HatFokus && mod == Keys.None)
+            if (k == Keys.Tab && (mod == Keys.None || mod == Keys.Shift)) { PaletteZeigen(); palette.Weiter(mod == Keys.Shift ? -1 : 1); return true; }
+            if (palette.Visible && palette.HatFokus && mod == Keys.None)
             {
                 if (k == Keys.Enter || k == Keys.Space) { palette.Ausloesen(); return true; }
                 if (k == Keys.Escape) { palette.FokusWeg(); return true; }
@@ -1368,6 +1428,10 @@ class Fenster : Form
         palette = new Palette(this);
         Platziere(System.Windows.Forms.Cursor.Position);
         palette.Show(this);
+        leiste = new Leiste(this);
+        Rectangle oben = Screen.PrimaryScreen.WorkingArea;
+        leiste.Location = new Point(oben.X + (oben.Width - leiste.Width) / 2, oben.Y);
+        leiste.Show(this);
         Anzeigen();
         Activate();
     }
@@ -1417,19 +1481,6 @@ class Fenster : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         Malen(e.Graphics);
-        if (!hinweis) return;
-        // Verschwindet mit dem ersten Element, damit er nicht im Screenshot landet
-        string s = "Werkzeug in der Palette oder per Taste wählen · Aufnehmen mit Knopf oder Win+Umschalt+S · Esc = Ende";
-        Rectangle schirm = Screen.PrimaryScreen.Bounds;
-        using (Font f = new Font("Segoe UI", 16, GraphicsUnit.Pixel))
-        {
-            SizeF g = e.Graphics.MeasureString(s, f);
-            float x = schirm.X - Bounds.X + (schirm.Width - g.Width) / 2;
-            float y = schirm.Y - Bounds.Y + 20;
-            using (SolidBrush b = new SolidBrush(Color.FromArgb(225, 30, 33, 38)))
-                e.Graphics.FillRectangle(b, x - 14, y - 8, g.Width + 28, g.Height + 16);
-            e.Graphics.DrawString(s, f, Brushes.White, x, y);
-        }
     }
 
     // ---------- Prüfmodus: Mausaktionen ohne sichtbares Fenster nachspielen ----------
@@ -1525,7 +1576,6 @@ class Fenster : Form
     // Beispielbild für die Beschreibung: gezeichnet auf ein erfundenes Fenster
     public void Beispiel(string datei)
     {
-        hinweis = false;
         Waehle(Werkzeug.Unschaerfe); Ziehe(new Point(300, 168), new Point(550, 200));
         Waehle(Werkzeug.Rund); SetzeFarbe(Farben[0]); Ziehe(new Point(616, 370), new Point(792, 430));
         Waehle(Werkzeug.Sprechblase); SetzeFarbe(Farben[4]); Aendern(delegate(Stil s) { s.Gefuellt = true; });
@@ -1751,6 +1801,25 @@ static class Programm
                     d.DrawToBitmap(b, new Rectangle(0, 0, d.Width, d.Height));
                     b.Save(ordner + "\\dialog.png", ImageFormat.Png);
                 }
+            }
+            using (Leiste l = new Leiste(null))
+            {
+                l.Location = new Point(-4000, -4000);
+                l.Show();
+                Application.DoEvents();
+                using (Bitmap b = new Bitmap(l.Width, l.Height))
+                {
+                    l.DrawToBitmap(b, new Rectangle(0, 0, l.Width, l.Height));
+                    b.Save(ordner + "\\leiste.png", ImageFormat.Png);
+                }
+            }
+            using (Palette x = new Palette(null))
+            {
+                x.Location = new Point(-4000, -4000);
+                x.Show();
+                x.Close();
+                System.IO.File.AppendAllText(ordner + "\\protokoll.txt",
+                    "Palette schließen blendet nur aus: " + (!x.IsDisposed && !x.Visible) + "\r\n");
             }
             using (Palette p = new Palette(null))
             {
