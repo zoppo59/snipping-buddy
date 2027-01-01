@@ -1,0 +1,1188 @@
+// snipping-buddy: auf den (eingefrorenen) Bildschirm schreiben und zeichnen, danach mit dem Snipping Tool aufnehmen.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+
+enum Werkzeug { Auswahl, Text, Rechteck, Rund, Ellipse, Wolke, Sprechblase, Linie, Pfeil, Doppelpfeil, Freihand }
+
+// Einstellungen, die für neue Elemente gelten
+class Stil
+{
+    public Color Farbe = Color.FromArgb(255, 176, 0);
+    public float Strich = 5f;
+    public float Groesse = 32f;
+    public string Schrift = "Segoe UI";
+    public bool Fett = true;
+    public bool Kursiv;
+    public bool Gefuellt;
+    public Stil Kopie() { return (Stil)MemberwiseClone(); }
+}
+
+abstract class Element
+{
+    public Stil Stil;
+
+    public abstract void Zeichnen(Graphics g, bool marke);
+    public abstract bool Trifft(Point p);
+    public abstract void Verschieben(int dx, int dy);
+    public virtual PointF[] Griffe() { return new PointF[0]; }
+    public virtual void ZieheGriff(int nr, Point p, bool umschalt) { }
+
+    // Dunkle bzw. helle Kontur, damit alles auf jedem Hintergrund lesbar bleibt
+    protected Color Rand
+    {
+        get { return Stil.Farbe.GetBrightness() < 0.25f ? Color.FromArgb(170, 255, 255, 255) : Color.FromArgb(170, 0, 0, 0); }
+    }
+
+    protected static Pen Stift(Color f, float breite)
+    {
+        Pen p = new Pen(f, breite);
+        p.LineJoin = LineJoin.Round;
+        p.StartCap = LineCap.Round;
+        p.EndCap = LineCap.Round;
+        return p;
+    }
+
+    protected void Umriss(Graphics g, GraphicsPath pfad)
+    {
+        using (Pen a = Stift(Rand, Stil.Strich + 3)) g.DrawPath(a, pfad);
+        using (Pen b = Stift(Stil.Farbe, Stil.Strich)) g.DrawPath(b, pfad);
+    }
+}
+
+class TextElement : Element
+{
+    public string Text = "";
+    public Point Ort;
+
+    GraphicsPath Pfad(string text)
+    {
+        GraphicsPath p = new GraphicsPath();
+        FontStyle art = (Stil.Fett ? FontStyle.Bold : FontStyle.Regular) | (Stil.Kursiv ? FontStyle.Italic : FontStyle.Regular);
+        using (FontFamily f = new FontFamily(Stil.Schrift))
+        {
+            if (!f.IsStyleAvailable(art)) art = f.IsStyleAvailable(FontStyle.Regular) ? FontStyle.Regular : FontStyle.Bold;
+            p.AddString(text, f, (int)art, Stil.Groesse, Ort, StringFormat.GenericDefault);
+        }
+        return p;
+    }
+
+    public override void Zeichnen(Graphics g, bool marke)
+    {
+        using (GraphicsPath p = Pfad(marke ? Text + "|" : Text))
+        using (Pen a = Stift(Stil.Farbe.GetBrightness() < 0.25f ? Color.White : Color.FromArgb(230, 0, 0, 0), Math.Max(3f, Stil.Groesse / 7f)))
+        using (SolidBrush b = new SolidBrush(Stil.Farbe))
+        {
+            // Auf gefüllter Form ohne Kontur, sonst wirkt die Schrift verschmiert
+            if (!Stil.Gefuellt) g.DrawPath(a, p);
+            g.FillPath(b, p);
+        }
+    }
+
+    public RectangleF Ausdehnung()
+    {
+        using (GraphicsPath p = Pfad(Text.Length == 0 ? "I" : Text + "|")) return p.GetBounds();
+    }
+
+    public override bool Trifft(Point pt)
+    {
+        using (GraphicsPath p = Pfad(Text.Length == 0 ? "I" : Text))
+        {
+            RectangleF r = p.GetBounds();
+            r.Inflate(8, 8);
+            return r.Contains(pt);
+        }
+    }
+
+    public override void Verschieben(int dx, int dy) { Ort.Offset(dx, dy); }
+}
+
+class FormElement : Element
+{
+    public Werkzeug Art;
+    public Point A, B;      // gegenüberliegende Ecken
+    public Point Spitze;    // nur Sprechblase
+
+    public RectangleF Feld
+    {
+        get { return RectangleF.FromLTRB(Math.Min(A.X, B.X), Math.Min(A.Y, B.Y), Math.Max(A.X, B.X), Math.Max(A.Y, B.Y)); }
+    }
+
+    GraphicsPath Pfad()
+    {
+        GraphicsPath p = new GraphicsPath();
+        RectangleF r = Feld;
+        if (r.Width < 2) r.Width = 2;
+        if (r.Height < 2) r.Height = 2;
+        if (Art == Werkzeug.Rechteck) p.AddRectangle(r);
+        else if (Art == Werkzeug.Ellipse) p.AddEllipse(r);
+        else if (Art == Werkzeug.Wolke) Wolke(p, r);
+        else Rundes(p, r, Art == Werkzeug.Sprechblase);
+        return p;
+    }
+
+    static void Wolke(GraphicsPath p, RectangleF r)
+    {
+        // Bögen entlang einer Ellipse, die nach außen gewölbt sind
+        float rx = r.Width * 0.42f, ry = r.Height * 0.38f;
+        float mx = r.X + r.Width / 2, my = r.Y + r.Height / 2;
+        int n = Math.Max(7, Math.Min(16, (int)((rx + ry) / 28)));
+        for (int i = 0; i < n; i++)
+        {
+            double w0 = 2 * Math.PI * i / n, w1 = 2 * Math.PI * (i + 1) / n;
+            PointF a = new PointF(mx + rx * (float)Math.Cos(w0), my + ry * (float)Math.Sin(w0));
+            PointF b = new PointF(mx + rx * (float)Math.Cos(w1), my + ry * (float)Math.Sin(w1));
+            float sehne = (float)Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+            if (sehne < 0.5f) continue;
+            float nx = (b.Y - a.Y) / sehne, ny = -(b.X - a.X) / sehne;
+            float k = sehne * 0.55f;
+            p.AddBezier(a, new PointF(a.X + nx * k, a.Y + ny * k), new PointF(b.X + nx * k, b.Y + ny * k), b);
+        }
+        p.CloseFigure();
+    }
+
+    // Rechteck mit runden Ecken; bei der Sprechblase mit Zacke zur Spitze hin
+    void Rundes(GraphicsPath p, RectangleF r, bool blase)
+    {
+        float e = Math.Max(1, Math.Min(28, Math.Min(r.Width, r.Height) / 3));
+        float d = 2 * e;
+        int seite = -1; // 0 oben, 1 rechts, 2 unten, 3 links
+        if (blase && !r.Contains(Spitze))
+        {
+            float dx = (Spitze.X - (r.X + r.Width / 2)) / r.Width;
+            float dy = (Spitze.Y - (r.Y + r.Height / 2)) / r.Height;
+            seite = Math.Abs(dx) > Math.Abs(dy) ? (dx > 0 ? 1 : 3) : (dy > 0 ? 2 : 0);
+        }
+        p.AddArc(r.X, r.Y, d, d, 180, 90);
+        Kante(p, new PointF(r.X + e, r.Y), new PointF(r.Right - e, r.Y), seite == 0);
+        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        Kante(p, new PointF(r.Right, r.Y + e), new PointF(r.Right, r.Bottom - e), seite == 1);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        Kante(p, new PointF(r.Right - e, r.Bottom), new PointF(r.X + e, r.Bottom), seite == 2);
+        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        Kante(p, new PointF(r.X, r.Bottom - e), new PointF(r.X, r.Y + e), seite == 3);
+        p.CloseFigure();
+    }
+
+    void Kante(GraphicsPath p, PointF von, PointF bis, bool zacke)
+    {
+        if (!zacke) { p.AddLine(von, bis); return; }
+        PointF u = new PointF(von.X + (bis.X - von.X) * 0.3f, von.Y + (bis.Y - von.Y) * 0.3f);
+        PointF v = new PointF(von.X + (bis.X - von.X) * 0.55f, von.Y + (bis.Y - von.Y) * 0.55f);
+        p.AddLines(new PointF[] { von, u, Spitze, v, bis });
+    }
+
+    public override void Zeichnen(Graphics g, bool marke)
+    {
+        using (GraphicsPath p = Pfad())
+        {
+            if (Stil.Gefuellt)
+            {
+                Color f = Stil.Farbe.GetBrightness() > 0.9f ? Color.FromArgb(235, 30, 33, 38) : Color.FromArgb(240, 255, 255, 255);
+                using (SolidBrush b = new SolidBrush(f)) g.FillPath(b, p);
+            }
+            Umriss(g, p);
+        }
+    }
+
+    public override bool Trifft(Point pt)
+    {
+        using (GraphicsPath p = Pfad())
+        using (Pen s = Stift(Color.Black, Stil.Strich + 12))
+            return p.IsOutlineVisible(pt, s) || (Stil.Gefuellt && p.IsVisible(pt));
+    }
+
+    public override void Verschieben(int dx, int dy) { A.Offset(dx, dy); B.Offset(dx, dy); Spitze.Offset(dx, dy); }
+
+    public override PointF[] Griffe()
+    {
+        RectangleF r = Feld;
+        PointF ecke = new PointF(r.Right, r.Bottom);
+        return Art == Werkzeug.Sprechblase ? new PointF[] { ecke, Spitze } : new PointF[] { ecke };
+    }
+
+    public override void ZieheGriff(int nr, Point p, bool umschalt)
+    {
+        if (nr == 1) { Spitze = p; return; }
+        RectangleF r = Feld;
+        A = new Point((int)r.X, (int)r.Y);
+        if (umschalt)
+        {
+            int s = Math.Max(Math.Abs(p.X - A.X), Math.Abs(p.Y - A.Y));
+            p = new Point(A.X + s, A.Y + s);
+        }
+        B = p;
+    }
+}
+
+class LinienElement : Element
+{
+    public Point A, B;
+    public int Spitzen; // 0, 1 (am Ende) oder 2
+    public float Kopf;  // feste Spitzenlänge für die Palettensymbole
+
+    public override void Zeichnen(Graphics g, bool marke)
+    {
+        float dx = B.X - A.X, dy = B.Y - A.Y;
+        float l = (float)Math.Sqrt(dx * dx + dy * dy);
+        if (l < 2) return;
+        dx /= l; dy /= l;
+        float h = Math.Min(l / (Spitzen == 2 ? 2 : 1), 12 + Stil.Strich * 2.6f); // Länge der Spitze
+        if (Kopf > 0) h = Kopf;
+        PointF a = A, b = B;
+        if (Spitzen >= 1) b = new PointF(B.X - dx * h * 0.8f, B.Y - dy * h * 0.8f);
+        if (Spitzen == 2) a = new PointF(A.X + dx * h * 0.8f, A.Y + dy * h * 0.8f);
+        using (GraphicsPath spitzen = new GraphicsPath())
+        {
+            if (Spitzen >= 1) Dreieck(spitzen, B, dx, dy, h);
+            if (Spitzen == 2) Dreieck(spitzen, A, -dx, -dy, h);
+            using (Pen r = Stift(Rand, Stil.Strich + 3))
+            {
+                g.DrawLine(r, a, b);
+                if (Spitzen > 0) g.DrawPath(r, spitzen);
+            }
+            using (Pen s = Stift(Stil.Farbe, Stil.Strich)) g.DrawLine(s, a, b);
+            using (SolidBrush f = new SolidBrush(Stil.Farbe))
+                if (Spitzen > 0) g.FillPath(f, spitzen);
+        }
+    }
+
+    static void Dreieck(GraphicsPath p, PointF spitze, float dx, float dy, float h)
+    {
+        PointF fuss = new PointF(spitze.X - dx * h, spitze.Y - dy * h);
+        float q = h * 0.5f;
+        p.StartFigure();
+        p.AddPolygon(new PointF[] { spitze, new PointF(fuss.X - dy * q, fuss.Y + dx * q), new PointF(fuss.X + dy * q, fuss.Y - dx * q) });
+    }
+
+    public override bool Trifft(Point p)
+    {
+        using (GraphicsPath g = new GraphicsPath())
+        using (Pen s = Stift(Color.Black, Stil.Strich + 14))
+        {
+            g.AddLine(A, B);
+            return g.IsOutlineVisible(p, s);
+        }
+    }
+
+    public override void Verschieben(int dx, int dy) { A.Offset(dx, dy); B.Offset(dx, dy); }
+    public override PointF[] Griffe() { return new PointF[] { A, B }; }
+
+    public override void ZieheGriff(int nr, Point p, bool umschalt)
+    {
+        Point fest = nr == 0 ? B : A;
+        if (umschalt) // auf 45-Grad-Schritte einrasten
+        {
+            double w = Math.Round(Math.Atan2(p.Y - fest.Y, p.X - fest.X) / (Math.PI / 4)) * (Math.PI / 4);
+            double l = Math.Sqrt(Math.Pow(p.X - fest.X, 2) + Math.Pow(p.Y - fest.Y, 2));
+            p = new Point(fest.X + (int)Math.Round(l * Math.Cos(w)), fest.Y + (int)Math.Round(l * Math.Sin(w)));
+        }
+        if (nr == 0) A = p; else B = p;
+    }
+}
+
+class FreihandElement : Element
+{
+    public List<Point> Punkte = new List<Point>();
+
+    GraphicsPath Pfad()
+    {
+        GraphicsPath p = new GraphicsPath();
+        if (Punkte.Count > 1) p.AddLines(Punkte.ToArray());
+        else p.AddLine(Punkte[0], new Point(Punkte[0].X + 1, Punkte[0].Y));
+        return p;
+    }
+
+    public override void Zeichnen(Graphics g, bool marke)
+    {
+        using (GraphicsPath p = Pfad()) Umriss(g, p);
+    }
+
+    public override bool Trifft(Point pt)
+    {
+        using (GraphicsPath p = Pfad())
+        using (Pen s = Stift(Color.Black, Stil.Strich + 14))
+            return p.IsOutlineVisible(pt, s);
+    }
+
+    public override void Verschieben(int dx, int dy)
+    {
+        for (int i = 0; i < Punkte.Count; i++) Punkte[i] = new Point(Punkte[i].X + dx, Punkte[i].Y + dy);
+    }
+}
+
+// Knopf, der beim Anklicken keinen Fokus nimmt
+class Tastenlos : Button
+{
+    public bool Angewaehlt;
+    public Tastenlos() { SetStyle(ControlStyles.Selectable, false); }
+
+    public void Klick() { OnClick(EventArgs.Empty); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (!Angewaehlt) return;
+        using (Pen p = new Pen(Color.Magenta, 3)) e.Graphics.DrawRectangle(p, 2, 2, Width - 5, Height - 5);
+    }
+}
+
+// Bedienleiste; sie ist für Bildschirmaufnahmen unsichtbar
+class Palette : Form
+{
+    [DllImport("user32.dll")]
+    static extern bool SetWindowDisplayAffinity(IntPtr fenster, uint wert);
+
+    public static readonly string[] Schriften = { "Segoe UI", "Arial", "Times New Roman", "Consolas", "Comic Sans MS", "Impact" };
+
+    readonly float f = 1;
+    readonly Label groesse = new Label(), strich = new Label(), hilfe = new Label();
+    readonly List<Tastenlos> alle = new List<Tastenlos>();
+    int fokus = -1;
+    readonly List<Button> farben = new List<Button>(), werkzeuge = new List<Button>(), schriften = new List<Button>();
+    readonly Button fett, kursiv, fuellen;
+    readonly ToolTip tipp = new ToolTip();
+
+    public Palette(Fenster haupt)
+    {
+        AutoScaleMode = AutoScaleMode.None;
+        FormBorderStyle = FormBorderStyle.FixedToolWindow;
+        StartPosition = FormStartPosition.Manual;
+        Text = "snipping-buddy";
+        TopMost = true;
+        ShowInTaskbar = false;
+        BackColor = Color.FromArgb(38, 42, 49);
+        ForeColor = Color.White;
+        using (Graphics g = CreateGraphics()) f = g.DpiX / 96f;
+        Font = new Font("Segoe UI", 13 * f, GraphicsUnit.Pixel);
+
+        // Werkzeuge, sechs je Reihe
+        string[] namen = { "Auswählen / verschieben", "Text", "Rechteck", "Rechteck mit runden Ecken", "Kreis / Ellipse (Umschalt = Kreis)",
+            "Wolke", "Sprechblase (gelben Punkt an der Zacke ziehen)", "Strich", "Pfeil mit einer Spitze", "Pfeil mit zwei Spitzen", "Freihand" };
+        string[] tasten = { "M", "T", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9" };
+        for (int i = 0; i < namen.Length; i++)
+        {
+            Werkzeug w = (Werkzeug)i;
+            Button b = Knopf("", 8 + (i % 6) * 44, 8 + (i / 6) * 38, 40, 34);
+            b.Image = Symbol(w, (int)(28 * f), (int)(24 * f));
+            b.Click += delegate { haupt.Waehle(w); };
+            tipp.SetToolTip(b, namen[i] + "  [" + tasten[i] + "]");
+            werkzeuge.Add(b);
+        }
+
+        for (int i = 0; i < Fenster.Farben.Length; i++)
+        {
+            Color c = Fenster.Farben[i];
+            Button b = Knopf("", 8 + i * 33, 88, 30, 28);
+            b.BackColor = c;
+            b.Text = (i + 1).ToString();
+            b.ForeColor = c.GetBrightness() < 0.45f ? Color.White : Color.Black;
+            b.Click += delegate { haupt.SetzeFarbe(c); };
+            farben.Add(b);
+        }
+        fuellen = Knopf("", 239, 88, 30, 28);
+        Bitmap quadrat = new Bitmap(Px(16), Px(14));
+        using (Graphics g = Graphics.FromImage(quadrat)) g.Clear(Color.Gainsboro);
+        fuellen.Image = quadrat;
+        tipp.SetToolTip(fuellen, "Füllung für Formen an/aus");
+        fuellen.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Gefuellt = !s.Gefuellt; }); };
+
+        Beschriftung("Strich", 8, 122, 48);
+        Knopf("−", 58, 122, 34, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Strich = Math.Max(1, s.Strich - 1); }); };
+        Anzeige(strich, 94, 122, 40);
+        Knopf("+", 136, 122, 34, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Strich = Math.Min(40, s.Strich + 1); }); };
+
+        for (int i = 0; i < Schriften.Length; i++)
+        {
+            string name = Schriften[i];
+            Button b = Knopf("Ab", 8 + i * 44, 158, 40, 32);
+            b.Font = new Font(name, 15 * f, GraphicsUnit.Pixel);
+            b.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Schrift = name; }); };
+            tipp.SetToolTip(b, name);
+            schriften.Add(b);
+        }
+
+        fett = Knopf("F", 8, 196, 34, 28);
+        fett.Font = new Font("Segoe UI", 14 * f, FontStyle.Bold, GraphicsUnit.Pixel);
+        fett.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Fett = !s.Fett; }); };
+        tipp.SetToolTip(fett, "Fett");
+        kursiv = Knopf("K", 46, 196, 34, 28);
+        kursiv.Font = new Font("Segoe UI", 14 * f, FontStyle.Italic, GraphicsUnit.Pixel);
+        kursiv.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Kursiv = !s.Kursiv; }); };
+        tipp.SetToolTip(kursiv, "Kursiv");
+        Knopf("A−", 100, 196, 44, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Groesse = Math.Max(12, s.Groesse - 4); }); };
+        Anzeige(groesse, 146, 196, 72);
+        Knopf("A+", 220, 196, 44, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Groesse = Math.Min(200, s.Groesse + 4); }); };
+
+        Knopf("Aufnehmen", 8, 234, 128, 32).Click += delegate { haupt.Aufnehmen(); };
+        Knopf("Beenden", 143, 234, 128, 32).Click += delegate { haupt.Close(); };
+
+        hilfe.SetBounds(Px(8), Px(272), Px(264), Px(92));
+        hilfe.ForeColor = Color.Silver;
+        hilfe.Font = new Font("Segoe UI", 12 * f, GraphicsUnit.Pixel);
+        Controls.Add(hilfe);
+        ClientSize = new Size(Px(279), Px(368));
+    }
+
+    int Px(int v) { return (int)(v * f); }
+
+    Button Knopf(string text, int x, int y, int b, int h)
+    {
+        Button k = new Tastenlos();
+        k.Text = text;
+        k.SetBounds(Px(x), Px(y), Px(b), Px(h));
+        k.FlatStyle = FlatStyle.Flat;
+        k.FlatAppearance.BorderColor = Color.Gray;
+        k.TabStop = false;
+        k.Cursor = Cursors.Hand;
+        Controls.Add(k);
+        alle.Add((Tastenlos)k);
+        return k;
+    }
+
+    // Tab wandert durch alle Knöpfe der Palette
+    public bool HatFokus { get { return fokus >= 0; } }
+
+    public void Weiter(int schritt)
+    {
+        if (fokus >= 0) Marke(false);
+        fokus = fokus < 0 ? (schritt > 0 ? 0 : alle.Count - 1) : (fokus + schritt + alle.Count) % alle.Count;
+        Marke(true);
+    }
+
+    public void Ausloesen() { if (fokus >= 0) alle[fokus].Klick(); }
+
+    public void FokusWeg()
+    {
+        if (fokus >= 0) Marke(false);
+        fokus = -1;
+    }
+
+    void Marke(bool an)
+    {
+        alle[fokus].Angewaehlt = an;
+        alle[fokus].Invalidate();
+    }
+
+    static string Hinweise(Werkzeug w, bool tippt)
+    {
+        string a;
+        if (tippt) a = "Enter: neue Zeile · Mausrad: Textgröße\nStrg+V: einfügen · Esc: Text fertig";
+        else if (w == Werkzeug.Auswahl) a = "Ziehen: verschieben · gelbe Punkte: Größe\nEntf: löschen · Strg+Z: zurück";
+        else if (w == Werkzeug.Text) a = "Klicken und schreiben\nMausrad: Textgröße";
+        else if (w == Werkzeug.Sprechblase) a = "Aufziehen, dann gleich schreiben\nGelber Punkt: Zacke · Mausrad: Strich";
+        else if (w == Werkzeug.Linie || w == Werkzeug.Pfeil || w == Werkzeug.Doppelpfeil) a = "Umschalt: 45°-Schritte\nMausrad: Strich dicker/dünner";
+        else if (w == Werkzeug.Freihand) a = "Mit gedrückter Maustaste zeichnen\nMausrad: Strich dicker/dünner";
+        else a = "Umschalt: Quadrat / Kreis\nMausrad: Strich dicker/dünner";
+        return a + (tippt ? "\nFarbe: Strg+1–7 · Formen: Alt+1–9" : "\nFarbe: 1–7 · M: bewegen · T: Text\nFormen: Alt+1–9") + "\nTab: Optionen wählen, Enter: auslösen";
+    }
+
+    void Anzeige(Label l, int x, int y, int b)
+    {
+        l.SetBounds(Px(x), Px(y), Px(b), Px(28));
+        l.TextAlign = ContentAlignment.MiddleCenter;
+        Controls.Add(l);
+    }
+
+    void Beschriftung(string text, int x, int y, int b)
+    {
+        Label l = new Label();
+        l.Text = text;
+        Anzeige(l, x, y, b);
+    }
+
+    // Zeichnet das Werkzeugsymbol mit denselben Klassen wie die echten Formen
+    static Bitmap Symbol(Werkzeug w, int b, int h)
+    {
+        Bitmap bild = new Bitmap(b, h);
+        Stil s = new Stil();
+        s.Farbe = Color.White;
+        s.Strich = 2;
+        using (Graphics g = Graphics.FromImage(bild))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            if (w == Werkzeug.Auswahl)
+            {
+                float k = h / 24f;
+                g.FillPolygon(Brushes.White, new PointF[] { new PointF(8 * k, 2 * k), new PointF(8 * k, 20 * k), new PointF(13 * k, 15 * k),
+                    new PointF(16 * k, 22 * k), new PointF(19 * k, 21 * k), new PointF(16 * k, 14 * k), new PointF(22 * k, 14 * k) });
+            }
+            else if (w == Werkzeug.Text)
+            {
+                using (Font t = new Font("Segoe UI", h, FontStyle.Bold, GraphicsUnit.Pixel))
+                {
+                    g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                    g.DrawString("T", t, Brushes.White, b / 2 - h * 0.43f, -h * 0.18f);
+                }
+            }
+            else
+            {
+                Element e;
+                if (w == Werkzeug.Freihand)
+                {
+                    FreihandElement x = new FreihandElement();
+                    for (int i = 0; i <= 20; i++) x.Punkte.Add(new Point(2 + i * (b - 5) / 20, h / 2 + (int)(Math.Sin(i / 20.0 * 7) * h / 3)));
+                    e = x;
+                }
+                else if (w == Werkzeug.Linie || w == Werkzeug.Pfeil || w == Werkzeug.Doppelpfeil)
+                {
+                    LinienElement x = new LinienElement();
+                    x.A = new Point(3, h - 4); x.B = new Point(b - 4, 3);
+                    x.Spitzen = (int)w - (int)Werkzeug.Linie;
+                    s.Strich = 1;
+                    x.Kopf = h * 0.38f;
+                    e = x;
+                }
+                else
+                {
+                    FormElement x = new FormElement();
+                    x.Art = w;
+                    x.A = new Point(2, w == Werkzeug.Sprechblase ? 2 : 4);
+                    x.B = new Point(b - 3, w == Werkzeug.Sprechblase ? h - 8 : h - 4);
+                    x.Spitze = new Point(4, h - 1);
+                    e = x;
+                }
+                e.Stil = s;
+                e.Zeichnen(g, false);
+            }
+        }
+        return bild;
+    }
+
+    static void Markiere(Button b, bool an)
+    {
+        b.FlatAppearance.BorderSize = an ? 3 : 1;
+        b.FlatAppearance.BorderColor = an ? Color.DeepSkyBlue : Color.Gray;
+    }
+
+    public void Zeige(Werkzeug w, Stil s, bool tippt)
+    {
+        hilfe.Text = Hinweise(w, tippt);
+        groesse.Text = "Text " + (int)s.Groesse;
+        strich.Text = ((int)s.Strich).ToString();
+        for (int i = 0; i < werkzeuge.Count; i++) Markiere(werkzeuge[i], i == (int)w);
+        for (int i = 0; i < farben.Count; i++) Markiere(farben[i], Fenster.Farben[i].ToArgb() == s.Farbe.ToArgb());
+        for (int i = 0; i < schriften.Count; i++) Markiere(schriften[i], Schriften[i] == s.Schrift);
+        Markiere(fett, s.Fett);
+        Markiere(kursiv, s.Kursiv);
+        Markiere(fuellen, s.Gefuellt);
+    }
+
+    // Die Palette wird nie aktiv: Tastatur und Schreibmarke bleiben beim Text
+    protected override bool ShowWithoutActivation { get { return true; } }
+
+    protected override CreateParams CreateParams
+    {
+        get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08000000; return c; } // WS_EX_NOACTIVATE
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x21) { m.Result = (IntPtr)3; return; } // WM_MOUSEACTIVATE -> MA_NOACTIVATE
+        base.WndProc(ref m);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        SetWindowDisplayAffinity(Handle, 0x11); // WDA_EXCLUDEFROMCAPTURE
+    }
+}
+
+class Fenster : Form
+{
+    [DllImport("user32.dll")]
+    static extern bool AddClipboardFormatListener(IntPtr fenster);
+
+    public static readonly Color[] Farben = { Color.FromArgb(255, 176, 0), Color.FromArgb(235, 45, 45), Color.Yellow,
+        Color.FromArgb(40, 200, 90), Color.FromArgb(40, 140, 255), Color.White, Color.Black };
+
+    readonly Bitmap bild;
+    readonly List<Element> elemente = new List<Element>();
+    readonly Stil stil = new Stil();
+    Werkzeug werkzeug = Werkzeug.Text;
+    Element aktiv;
+    FormElement rahmen; // Sprechblase, deren Text gerade geschrieben wird
+    Palette palette;
+    bool marke = true, hinweis = true, platziert;
+
+    // laufende Mausaktion
+    int griff = -1;
+    bool zieht, neu;
+    Point letzte;
+    readonly List<TextElement> mit = new List<TextElement>();
+
+    public Fenster(Bitmap hintergrund, Rectangle flaeche)
+    {
+        bild = hintergrund;
+        AutoScaleMode = AutoScaleMode.None;
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        Bounds = flaeche;
+        TopMost = true;
+        DoubleBuffered = true;
+        KeyPreview = true;
+        Cursor = Cursors.IBeam;
+        Text = "snipping-buddy";
+
+        ContextMenuStrip m = new ContextMenuStrip();
+        m.Items.Add("Markiertes löschen (Entf)", null, delegate { Loeschen(); });
+        m.Items.Add("Rückgängig (Strg+Z)", null, delegate { Zurueck(); });
+        m.Items.Add("Alles löschen", null, delegate { elemente.Clear(); aktiv = null; rahmen = null; Anzeigen(); });
+        m.Items.Add(new ToolStripSeparator());
+        m.Items.Add("Aufnehmen", null, delegate { Aufnehmen(); });
+        m.Items.Add("Beenden (Esc)", null, delegate { Close(); });
+        ContextMenuStrip = m;
+    }
+
+    // Stil des markierten Elements, sonst der für neue
+    Stil Aktuell { get { return aktiv != null ? aktiv.Stil : stil; } }
+
+    // Element, dessen gelbe Punkte gezeigt werden
+    Element Griffziel { get { return rahmen != null ? rahmen : aktiv; } }
+
+    public void Aendern(Action<Stil> aenderung)
+    {
+        aenderung(Aktuell);
+        if (rahmen != null)
+        {
+            aenderung(rahmen.Stil);
+            aktiv.Stil.Gefuellt = rahmen.Stil.Gefuellt;
+            Anpassen();
+        }
+        // Was am markierten Element eingestellt wird, gilt auch für die nächsten
+        if (aktiv != null)
+        {
+            Stil s = aktiv.Stil;
+            stil.Farbe = s.Farbe; stil.Strich = s.Strich; stil.Groesse = s.Groesse; stil.Schrift = s.Schrift;
+            stil.Fett = s.Fett; stil.Kursiv = s.Kursiv;
+            if (aktiv is FormElement) stil.Gefuellt = s.Gefuellt;
+            if (rahmen != null) stil.Gefuellt = rahmen.Stil.Gefuellt;
+        }
+        Anzeigen();
+    }
+
+    public void SetzeFarbe(Color c) { Aendern(delegate(Stil s) { s.Farbe = c; }); }
+
+    public void Waehle(Werkzeug w)
+    {
+        Abschliessen();
+        werkzeug = w;
+        Cursor = Zeiger();
+        Anzeigen();
+    }
+
+    Cursor Zeiger()
+    {
+        return werkzeug == Werkzeug.Text ? Cursors.IBeam : werkzeug == Werkzeug.Auswahl ? Cursors.Default : Cursors.Cross;
+    }
+
+    void Anzeigen()
+    {
+        if (palette != null) palette.Zeige(werkzeug, Aktuell, aktiv is TextElement);
+        Invalidate();
+    }
+
+    public void Aufnehmen()
+    {
+        Abschliessen();
+        Refresh();
+        try { System.Diagnostics.Process.Start("ms-screenclip:"); }
+        catch (Exception e) { MessageBox.Show(this, "Snipping Tool lässt sich nicht starten:\n" + e.Message); }
+    }
+
+    // Markierung aufheben; leere Texte verschwinden
+    void Abschliessen()
+    {
+        TextElement t = aktiv as TextElement;
+        if (t != null && t.Text.Trim().Length == 0) elemente.Remove(t);
+        aktiv = null;
+        rahmen = null;
+        Invalidate();
+    }
+
+    void Loeschen()
+    {
+        if (aktiv == null) return;
+        elemente.Remove(aktiv);
+        aktiv = null;
+        rahmen = null;
+        Anzeigen();
+    }
+
+    void Zurueck()
+    {
+        if (elemente.Count == 0) return;
+        elemente.RemoveAt(elemente.Count - 1);
+        aktiv = null;
+        rahmen = null;
+        Anzeigen();
+    }
+
+    Element Treffer(Point p)
+    {
+        for (int i = elemente.Count - 1; i >= 0; i--)
+            if (elemente[i].Trifft(p)) return elemente[i];
+        return null;
+    }
+
+    int GriffBei(Point p)
+    {
+        if (Griffziel == null) return -1;
+        PointF[] g = Griffziel.Griffe();
+        for (int i = g.Length - 1; i >= 0; i--)
+            if (Math.Abs(g[i].X - p.X) <= 10 && Math.Abs(g[i].Y - p.Y) <= 10) return i;
+        return -1;
+    }
+
+    Element Neues(Point p)
+    {
+        if (werkzeug == Werkzeug.Text)
+        {
+            TextElement t = new TextElement();
+            t.Ort = new Point(p.X, p.Y - (int)(stil.Groesse * 0.7f));
+            return t;
+        }
+        if (werkzeug == Werkzeug.Freihand)
+        {
+            FreihandElement f = new FreihandElement();
+            f.Punkte.Add(p);
+            return f;
+        }
+        if (werkzeug == Werkzeug.Linie || werkzeug == Werkzeug.Pfeil || werkzeug == Werkzeug.Doppelpfeil)
+        {
+            LinienElement l = new LinienElement();
+            l.A = l.B = p;
+            l.Spitzen = (int)werkzeug - (int)Werkzeug.Linie;
+            return l;
+        }
+        FormElement x = new FormElement();
+        x.Art = werkzeug;
+        x.A = x.B = x.Spitze = p;
+        return x;
+    }
+
+    bool Greift(Element t)
+    {
+        return t != null && (werkzeug == Werkzeug.Auswahl || (werkzeug == Werkzeug.Text && t is TextElement));
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        mit.Clear();
+        if (palette != null) palette.FokusWeg();
+        Element t = Treffer(e.Location);
+        if (e.Button == MouseButtons.Right)
+        {
+            if (t != null) { if (t != aktiv) Abschliessen(); aktiv = t; Anzeigen(); }
+            return;
+        }
+        if (e.Button != MouseButtons.Left) return;
+
+        marke = true;
+        neu = false;
+        letzte = e.Location;
+        griff = GriffBei(e.Location);
+        if (griff >= 0) return;
+
+        // Nur Auswahl- und Textwerkzeug greifen Vorhandenes; Zeichenwerkzeuge zeichnen immer
+        if (werkzeug == Werkzeug.Auswahl || (werkzeug == Werkzeug.Text && t is TextElement))
+        {
+            if (t != aktiv) Abschliessen();
+            aktiv = t;
+            zieht = t != null;
+            FormElement form = t as FormElement;
+            if (form != null)
+                foreach (Element u in elemente)
+                {
+                    TextElement innen = u as TextElement;
+                    if (innen != null && form.Feld.Contains(innen.Ort)) mit.Add(innen);
+                }
+        }
+        else
+        {
+            Abschliessen();
+            aktiv = Neues(e.Location);
+            aktiv.Stil = stil.Kopie();
+            // Text auf einer gefüllten Form braucht keine Kontur, freier Text schon
+            if (aktiv is TextElement)
+            {
+                aktiv.Stil.Gefuellt = false;
+                foreach (Element u in elemente)
+                    if (u is FormElement && u.Stil.Gefuellt && u.Trifft(e.Location)) aktiv.Stil.Gefuellt = true;
+            }
+            elemente.Add(aktiv);
+            neu = !(aktiv is TextElement);
+            hinweis = false;
+            if (!platziert && palette != null) { Platziere(PointToScreen(e.Location)); platziert = true; }
+        }
+        Anzeigen();
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        bool umschalt = (ModifierKeys & Keys.Shift) != 0;
+        if (e.Button == MouseButtons.Left && aktiv != null)
+        {
+            FreihandElement f = aktiv as FreihandElement;
+            FormElement x = aktiv as FormElement;
+            LinienElement l = aktiv as LinienElement;
+            if (griff >= 0) Griffziel.ZieheGriff(griff, e.Location, umschalt);
+            else if (neu && f != null) f.Punkte.Add(e.Location);
+            else if (neu && l != null) l.ZieheGriff(1, e.Location, umschalt);
+            else if (neu && x != null)
+            {
+                Point p = e.Location;
+                if (umschalt)
+                {
+                    int s = Math.Max(Math.Abs(p.X - x.A.X), Math.Abs(p.Y - x.A.Y));
+                    p = new Point(x.A.X + (p.X < x.A.X ? -s : s), x.A.Y + (p.Y < x.A.Y ? -s : s));
+                }
+                x.B = p;
+                // Zacke der Sprechblase zunächst links unten
+                x.Spitze = new Point((int)x.Feld.X + 10, (int)x.Feld.Bottom + 45);
+            }
+            else if (zieht)
+            {
+                aktiv.Verschieben(e.X - letzte.X, e.Y - letzte.Y);
+                foreach (TextElement m in mit) m.Verschieben(e.X - letzte.X, e.Y - letzte.Y);
+            }
+            letzte = e.Location;
+            Invalidate();
+        }
+        else if (e.Button == MouseButtons.None)
+        {
+            if (GriffBei(e.Location) >= 0) Cursor = Cursors.Hand;
+            else if (Greift(Treffer(e.Location))) Cursor = Cursors.SizeAll;
+            else Cursor = Zeiger();
+        }
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        // Ein bloßer Klick ohne Ziehen erzeugt keine Form
+        FormElement x = aktiv as FormElement;
+        LinienElement l = aktiv as LinienElement;
+        if (neu && ((x != null && (x.Feld.Width < 6 || x.Feld.Height < 6)) ||
+                    (l != null && Math.Abs(l.A.X - l.B.X) + Math.Abs(l.A.Y - l.B.Y) < 8))) Loeschen();
+        else if (neu && x != null && x.Art == Werkzeug.Sprechblase) Beschrifte(x);
+        griff = -1;
+        zieht = neu = false;
+        Invalidate();
+    }
+
+    // Neue Sprechblase: gleich darin schreiben
+    void Beschrifte(FormElement blase)
+    {
+        TextElement t = new TextElement();
+        t.Stil = stil.Kopie();
+        t.Stil.Gefuellt = blase.Stil.Gefuellt;
+        t.Ort = new Point((int)blase.Feld.X + 10, (int)blase.Feld.Y + 8);
+        elemente.Add(t);
+        rahmen = blase;
+        aktiv = t;
+        marke = true;
+        Anzeigen();
+    }
+
+    // Die Sprechblase wächst mit ihrem Text
+    void Anpassen()
+    {
+        TextElement t = aktiv as TextElement;
+        if (rahmen == null || t == null) return;
+        RectangleF feld = rahmen.Feld, text = t.Ausdehnung();
+        int rechts = (int)Math.Max(feld.Right, text.Right + 14);
+        int unten = (int)Math.Max(feld.Bottom, text.Bottom + 12);
+        if (rahmen.Spitze.Y > feld.Bottom) rahmen.Spitze.Y += unten - (int)feld.Bottom;
+        rahmen.A = new Point((int)feld.X, (int)feld.Y);
+        rahmen.B = new Point(rechts, unten);
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        int r = e.Delta > 0 ? 1 : -1;
+        bool text = aktiv is TextElement || (aktiv == null && werkzeug == Werkzeug.Text);
+        if (text) Aendern(delegate(Stil s) { s.Groesse = Math.Max(12, Math.Min(200, s.Groesse + 4 * r)); });
+        else Aendern(delegate(Stil s) { s.Strich = Math.Max(1, Math.Min(40, s.Strich + r)); });
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        TextElement t = aktiv as TextElement;
+        // Marken ausblenden, bevor Win+Umschalt+S aufnimmt
+        if (e.KeyCode == Keys.LWin || e.KeyCode == Keys.RWin) { marke = false; Refresh(); }
+        else if (e.KeyCode == Keys.Escape) { if (aktiv != null) { Abschliessen(); Anzeigen(); } else Close(); }
+        else if (e.KeyCode == Keys.Delete) Loeschen();
+        else if (e.Control && e.KeyCode == Keys.Z) Zurueck();
+        else if (e.Control && e.KeyCode == Keys.V && t != null && Clipboard.ContainsText())
+        {
+            t.Text += Clipboard.GetText().Replace("\r", "");
+            Anpassen();
+            Invalidate();
+        }
+    }
+
+    protected override void OnKeyPress(KeyPressEventArgs e)
+    {
+        if (palette != null) palette.FokusWeg();
+        TextElement t = aktiv as TextElement;
+        if (t == null)
+        {
+            // Einzeltasten wirken nur, wenn kein Text offen ist
+            char c = char.ToLowerInvariant(e.KeyChar);
+            if (c == 'm') Waehle(Werkzeug.Auswahl);
+            else if (c == 't') Waehle(Werkzeug.Text);
+            else if (c >= '1' && c <= '7') SetzeFarbe(Farben[c - '1']);
+            return;
+        }
+        marke = true;
+        if (e.KeyChar == '\b')
+        {
+            if (t.Text.Length > 0) t.Text = t.Text.Substring(0, t.Text.Length - 1);
+        }
+        else if (e.KeyChar == '\r') t.Text += "\n";
+        else if (!char.IsControl(e.KeyChar)) t.Text += e.KeyChar;
+        Anpassen();
+        Invalidate();
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys taste)
+    {
+        Keys k = taste & Keys.KeyCode, mod = taste & Keys.Modifiers;
+        int ziffer = k >= Keys.D1 && k <= Keys.D9 ? k - Keys.D1 : -1;
+
+        if (mod == Keys.Alt && ziffer >= 0) { Waehle(Werkzeug.Rechteck + ziffer); return true; }
+        if (mod == Keys.Control && ziffer >= 0 && ziffer < Farben.Length) { SetzeFarbe(Farben[ziffer]); return true; }
+        if (palette != null)
+        {
+            if (k == Keys.Tab && (mod == Keys.None || mod == Keys.Shift)) { palette.Weiter(mod == Keys.Shift ? -1 : 1); return true; }
+            if (palette.HatFokus && mod == Keys.None)
+            {
+                if (k == Keys.Enter || k == Keys.Space) { palette.Ausloesen(); return true; }
+                if (k == Keys.Escape) { palette.FokusWeg(); return true; }
+            }
+        }
+        return base.ProcessCmdKey(ref msg, taste);
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        AddClipboardFormatListener(Handle);
+        palette = new Palette(this);
+        Platziere(System.Windows.Forms.Cursor.Position);
+        palette.Show(this);
+        Anzeigen();
+        Activate();
+    }
+
+    // Stellt die Palette neben den Punkt, ohne den Bildschirm zu verlassen
+    void Platziere(Point bildschirm)
+    {
+        Rectangle a = Screen.FromPoint(bildschirm).WorkingArea;
+        int x = bildschirm.X - palette.Width - 60;
+        if (x < a.Left) x = bildschirm.X + 400;
+        int y = bildschirm.Y - palette.Height / 2;
+        palette.Location = new Point(Math.Max(a.Left, Math.Min(x, a.Right - palette.Width)),
+            Math.Max(a.Top, Math.Min(y, a.Bottom - palette.Height)));
+    }
+
+    // Sobald die Aufnahme in der Zwischenablage liegt, beendet sich das Tool
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg != 0x031D) return; // WM_CLIPBOARDUPDATE
+        bool istBild = false;
+        try { istBild = Clipboard.ContainsImage(); } catch (ExternalException) { }
+        if (!istBild) return;
+        System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
+        t.Interval = 400;
+        t.Tick += delegate { t.Stop(); Close(); };
+        t.Start();
+    }
+
+    protected override void OnActivated(EventArgs e) { base.OnActivated(e); marke = true; Invalidate(); }
+    protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); marke = false; Refresh(); }
+
+    void Malen(Graphics g)
+    {
+        g.DrawImageUnscaled(bild, 0, 0);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        foreach (Element el in elemente) el.Zeichnen(g, marke && el == aktiv);
+        if (marke && Griffziel != null)
+            foreach (PointF p in Griffziel.Griffe())
+            {
+                g.FillEllipse(Brushes.Yellow, p.X - 6, p.Y - 6, 12, 12);
+                g.DrawEllipse(Pens.Black, p.X - 6, p.Y - 6, 12, 12);
+            }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Malen(e.Graphics);
+        if (!hinweis) return;
+        // Verschwindet mit dem ersten Element, damit er nicht im Screenshot landet
+        string s = "Werkzeug in der Palette oder per Taste wählen · Aufnehmen mit Knopf oder Win+Umschalt+S · Esc = Ende";
+        Rectangle schirm = Screen.PrimaryScreen.Bounds;
+        using (Font f = new Font("Segoe UI", 16, GraphicsUnit.Pixel))
+        {
+            SizeF g = e.Graphics.MeasureString(s, f);
+            float x = schirm.X - Bounds.X + (schirm.Width - g.Width) / 2;
+            float y = schirm.Y - Bounds.Y + 20;
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(225, 30, 33, 38)))
+                e.Graphics.FillRectangle(b, x - 14, y - 8, g.Width + 28, g.Height + 16);
+            e.Graphics.DrawString(s, f, Brushes.White, x, y);
+        }
+    }
+
+    // ---------- Prüfmodus: Mausaktionen ohne sichtbares Fenster nachspielen ----------
+    void Ziehe(Point von, Point bis)
+    {
+        OnMouseDown(new MouseEventArgs(MouseButtons.Left, 1, von.X, von.Y, 0));
+        for (int i = 1; i <= 10; i++)
+            OnMouseMove(new MouseEventArgs(MouseButtons.Left, 0, von.X + (bis.X - von.X) * i / 10, von.Y + (bis.Y - von.Y) * i / 10, 0));
+        OnMouseUp(new MouseEventArgs(MouseButtons.Left, 1, bis.X, bis.Y, 0));
+    }
+
+    void Tippe(string s) { foreach (char c in s) OnKeyPress(new KeyPressEventArgs(c)); }
+
+    public void Probe(string datei, string protokoll)
+    {
+        List<string> log = new List<string>();
+        Waehle(Werkzeug.Rechteck); Ziehe(new Point(30, 30), new Point(230, 150));
+        Waehle(Werkzeug.Rund); Ziehe(new Point(260, 30), new Point(460, 150));
+        Waehle(Werkzeug.Ellipse); SetzeFarbe(Farben[4]); Ziehe(new Point(490, 30), new Point(690, 150));
+        Waehle(Werkzeug.Wolke); SetzeFarbe(Farben[3]); Ziehe(new Point(720, 20), new Point(980, 170));
+        Waehle(Werkzeug.Sprechblase); SetzeFarbe(Farben[1]); Aendern(delegate(Stil s) { s.Gefuellt = true; });
+        Ziehe(new Point(60, 200), new Point(360, 300));
+        Tippe("In der Blase, die mitwächst mt123");
+        Waehle(Werkzeug.Linie); Aendern(delegate(Stil s) { s.Gefuellt = false; }); SetzeFarbe(Farben[0]); Ziehe(new Point(420, 210), new Point(620, 240));
+        Waehle(Werkzeug.Pfeil); Ziehe(new Point(420, 260), new Point(620, 300));
+        Waehle(Werkzeug.Doppelpfeil); Ziehe(new Point(420, 320), new Point(620, 370));
+        Waehle(Werkzeug.Freihand); SetzeFarbe(Farben[2]);
+        OnMouseDown(new MouseEventArgs(MouseButtons.Left, 1, 660, 280, 0));
+        for (int i = 0; i <= 60; i++) OnMouseMove(new MouseEventArgs(MouseButtons.Left, 0, 660 + i * 5, 280 + (int)(Math.Sin(i / 6.0) * 40), 0));
+        OnMouseUp(new MouseEventArgs(MouseButtons.Left, 1, 960, 280, 0));
+        Waehle(Werkzeug.Text); SetzeFarbe(Farben[5]);
+        for (int i = 0; i < Palette.Schriften.Length; i++)
+        {
+            string name = Palette.Schriften[i];
+            Aendern(delegate(Stil s) { s.Schrift = name; s.Groesse = 28; s.Kursiv = false; s.Fett = false; });
+            Ziehe(new Point(20 + i * 165, 420), new Point(20 + i * 165, 420));
+            Tippe("Abc äöü");
+            Abschliessen();
+            Aendern(delegate(Stil s) { s.Fett = true; s.Kursiv = true; });
+            Ziehe(new Point(20 + i * 165, 480), new Point(20 + i * 165, 480));
+            Tippe("F+K");
+            Abschliessen();
+        }
+
+        int n = elemente.Count;
+        TextElement innenText = null;
+        FormElement blase = null;
+        foreach (Element u in elemente)
+        {
+            if (innenText == null && u is TextElement) innenText = (TextElement)u;
+            if (u is FormElement && ((FormElement)u).Art == Werkzeug.Sprechblase) blase = (FormElement)u;
+        }
+        log.Add("Sprechblase öffnet sofort den Text: " + (innenText.Text == "In der Blase, die mitwächst mt123"));
+        log.Add("Blase wächst mit dem Text: " + (blase.Feld.Right > 360));
+        Point vorher = innenText.Ort;
+        Waehle(Werkzeug.Auswahl); Ziehe(new Point(120, 300), new Point(120, 305));
+        log.Add("Blase nimmt ihren Text mit: " + (innenText.Ort.Y == vorher.Y + 5));
+        Abschliessen();
+        Waehle(Werkzeug.Rechteck); Ziehe(new Point(500, 500), new Point(501, 501));
+        log.Add("bloßer Klick erzeugt nichts: " + (elemente.Count == n));
+        Waehle(Werkzeug.Auswahl);
+        FormElement r = (FormElement)elemente[0];
+        Ziehe(new Point(30, 90), new Point(30, 100));
+        log.Add("Rechteck am Rand verschoben: " + (r.A.Y == 40));
+        Ziehe(new Point((int)r.Feld.Right, (int)r.Feld.Bottom), new Point(240, 180));
+        log.Add("Größe am Griff geändert: " + (r.Feld.Right == 240 && r.Feld.Bottom == 180));
+        SetzeFarbe(Farben[4]);
+        log.Add("Farbe am markierten Element: " + (r.Stil.Farbe == Farben[4]));
+
+        Abschliessen();
+        Tippe("t"); bool textTaste = werkzeug == Werkzeug.Text;
+        Tippe("m"); log.Add("Tasten T und M: " + (textTaste && werkzeug == Werkzeug.Auswahl));
+        Tippe("3"); log.Add("Zifferntaste wählt Farbe: " + (stil.Farbe == Farben[2]));
+        Message msg = new Message();
+        ProcessCmdKey(ref msg, Keys.Alt | Keys.D3);
+        bool ellipse = werkzeug == Werkzeug.Ellipse;
+        ProcessCmdKey(ref msg, Keys.Alt | Keys.D9);
+        log.Add("Alt+Nr wählt Form: " + (ellipse && werkzeug == Werkzeug.Freihand));
+        Waehle(Werkzeug.Auswahl);
+        Ziehe(new Point((int)r.Feld.X, (int)r.Feld.Y + 60), new Point((int)r.Feld.X, (int)r.Feld.Y + 60));
+
+        marke = true;
+        using (Bitmap b = new Bitmap(bild.Width, bild.Height))
+        using (Graphics g = Graphics.FromImage(b))
+        {
+            Malen(g);
+            b.Save(datei, ImageFormat.Png);
+        }
+        OnKeyDown(new KeyEventArgs(Keys.Delete));
+        log.Add("Entf löscht: " + (elemente.Count == n - 1));
+        System.IO.File.WriteAllLines(protokoll, log.ToArray());
+    }
+}
+
+static class Programm
+{
+    [DllImport("user32.dll")]
+    static extern bool SetProcessDpiAwarenessContext(IntPtr kontext);
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        SetProcessDpiAwarenessContext(new IntPtr(-4)); // echte Pixel auf allen Monitoren
+        Application.EnableVisualStyles();
+
+        if (args.Length == 2 && args[0] == "--test") { Testlauf(args[1]); return; }
+
+        bool neu;
+        using (Mutex m = new Mutex(true, "snipping-buddy", out neu))
+        {
+            if (!neu) return;
+            Thread.Sleep(350); // Klick-Effekte der Taskleiste abklingen lassen
+            Rectangle flaeche = SystemInformation.VirtualScreen;
+            Bitmap b = new Bitmap(flaeche.Width, flaeche.Height, PixelFormat.Format32bppPArgb);
+            using (Graphics g = Graphics.FromImage(b))
+                g.CopyFromScreen(flaeche.Location, Point.Empty, flaeche.Size);
+            Application.Run(new Fenster(b, flaeche));
+        }
+    }
+
+    // Schreibt Testbilder in den angegebenen Ordner
+    static void Testlauf(string ordner)
+    {
+        try
+        {
+            Bitmap grund = new Bitmap(1000, 530);
+            using (Graphics g = Graphics.FromImage(grund)) g.Clear(Color.FromArgb(70, 76, 86));
+            using (Fenster f = new Fenster(grund, new Rectangle(0, 0, 1000, 530)))
+                f.Probe(ordner + "\\formen.png", ordner + "\\protokoll.txt");
+            using (Palette p = new Palette(null))
+            {
+                p.Zeige(Werkzeug.Sprechblase, new Stil(), false);
+                p.Weiter(1);
+                p.Weiter(1);
+                p.Location = new Point(-4000, -4000);
+                p.Show();
+                Application.DoEvents();
+                using (Bitmap b = new Bitmap(p.Width, p.Height))
+                {
+                    p.DrawToBitmap(b, new Rectangle(0, 0, p.Width, p.Height));
+                    b.Save(ordner + "\\palette.png", ImageFormat.Png);
+                }
+            }
+        }
+        catch (Exception e) { System.IO.File.WriteAllText(ordner + "\\fehler.txt", e.ToString()); }
+    }
+}
