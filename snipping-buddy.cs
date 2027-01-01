@@ -16,6 +16,7 @@ class Stil
 {
     public Color Farbe = Color.FromArgb(255, 176, 0);
     public float Strich = 5f;
+    public int TextStaerke = 1;       // 1 = normale Schrift, höher = dickere Buchstaben
     public float Groesse = 32f;
     public string Schrift = "Segoe UI";
     public bool Fett = true;
@@ -77,7 +78,7 @@ class TextElement : Element
 
     public override void Zeichnen(Graphics g, bool marke)
     {
-        float dicke = (Stil.Strich - 1) * 0.6f; // Linienstärke 1 = normale Schrift
+        float dicke = (Stil.TextStaerke - 1) * Stil.Groesse * 0.022f;
         using (GraphicsPath p = Pfad(marke ? Text + "|" : Text))
         using (SolidBrush b = new SolidBrush(Stil.Farbe))
         {
@@ -442,9 +443,9 @@ class Palette : Form
         fuellen.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Gefuellt = !s.Gefuellt; }); };
 
         Beschriftung("Strich", 8, 160, 42);
-        Knopf("−", 50, 160, 28, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Strich = Math.Max(1, s.Strich - 1); }); };
+        Knopf("−", 50, 160, 28, 28).Click += delegate { haupt.Staerke(-1); };
         Anzeige(strich, 78, 160, 26);
-        Knopf("+", 104, 160, 28, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Strich = Math.Min(40, s.Strich + 1); }); };
+        Knopf("+", 104, 160, 28, 28).Click += delegate { haupt.Staerke(1); };
 
         Button weniger = Knopf("−", 140, 160, 28, 28);
         weniger.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Deckung = Math.Max(10, s.Deckung - 10); }); };
@@ -638,8 +639,8 @@ class Palette : Form
     {
         hilfe.Text = Hinweise(w, tippt);
         groesse.Text = "Text " + (int)s.Groesse;
-        strich.Text = ((int)s.Strich).ToString();
-        deckung.Text = "Deck " + s.Deckung + "%";
+        strich.Text = (tippt || w == Werkzeug.Text ? s.TextStaerke : (int)s.Strich).ToString();
+        deckung.Text = s.Deckung + " %";
         for (int i = 0; i < werkzeuge.Count; i++) Markiere(werkzeuge[i], i == (int)w);
         for (int i = 0; i < farben.Count; i++) Markiere(farben[i], Fenster.Farben[i].ToArgb() == s.Farbe.ToArgb());
         for (int i = 0; i < schriften.Count; i++) Markiere(schriften[i], Schriften[i] == s.Schrift);
@@ -854,6 +855,7 @@ class Fenster : Form
         {
             if (nachher.Farbe != vorher.Farbe) stil.Farbe = nachher.Farbe;
             if (nachher.Strich != vorher.Strich) stil.Strich = nachher.Strich;
+            if (nachher.TextStaerke != vorher.TextStaerke) stil.TextStaerke = nachher.TextStaerke;
             if (nachher.Groesse != vorher.Groesse) stil.Groesse = nachher.Groesse;
             if (nachher.Schrift != vorher.Schrift) stil.Schrift = nachher.Schrift;
             if (nachher.Fett != vorher.Fett) stil.Fett = nachher.Fett;
@@ -888,6 +890,14 @@ class Fenster : Form
             text.Farbe = f;
             text.Schatten = stil.Schatten;
         }
+    }
+
+    // − / + in der Palette: bei Text die Buchstabendicke, sonst die Linienstärke
+    public void Staerke(int r)
+    {
+        bool text = aktiv is TextElement || (aktiv == null && werkzeug == Werkzeug.Text);
+        if (text) Aendern(delegate(Stil s) { s.TextStaerke = Math.Max(1, Math.Min(10, s.TextStaerke + r)); });
+        else Aendern(delegate(Stil s) { s.Strich = Math.Max(1, Math.Min(40, s.Strich + r)); });
     }
 
     // Eigener Weg, damit das automatische Aus in gefüllten Formen nicht für neue Texte gilt
@@ -1348,11 +1358,11 @@ class Fenster : Form
     void Tippe(string s) { foreach (char c in s) OnKeyPress(new KeyPressEventArgs(c)); }
 
     // Zählt Textpixel (oder dunkle Schattenpixel) eines Probetextes auf hellem Grund
-    static int Zaehle(float strich, bool mitSchatten, bool dunkle)
+    static int Zaehle(int staerke, bool mitSchatten, bool dunkle)
     {
         TextElement t = new TextElement();
         t.Stil = new Stil();
-        t.Stil.Strich = strich;
+        t.Stil.TextStaerke = staerke;
         t.Stil.Schatten = mitSchatten;
         t.Text = "Probe";
         t.Ort = new Point(10, 10);
@@ -1486,10 +1496,10 @@ class Fenster : Form
         Waehle(Werkzeug.Auswahl);
         Ziehe(new Point((int)r.Feld.X, (int)r.Feld.Y + 60), new Point((int)r.Feld.X, (int)r.Feld.Y + 60));
 
-        int duenn = Zaehle(1, false, false), dick = Zaehle(15, false, false);
-        log.Add("Stärke wirkt auch ohne Schatten je Schritt: " + (Zaehle(7, false, false) > Zaehle(5, false, false) * 1.08));
+        int duenn = Zaehle(1, false, false), dick = Zaehle(6, false, false);
+        log.Add("Stärke wirkt auch ohne Schatten je Schritt: " + (Zaehle(3, false, false) > Zaehle(1, false, false) * 1.1));
         log.Add("Linienstärke verdickt den Text: " + (dick > duenn * 1.2));
-        log.Add("Schatten ein/aus wirkt: " + (Zaehle(5, true, true) > 0 && Zaehle(5, false, true) == 0));
+        log.Add("Schatten ein/aus wirkt: " + (Zaehle(1, true, true) > 0 && Zaehle(1, false, true) == 0));
 
         float rest = Kontrast();
         log.Add("Unschärfe löscht feine Streifen: " + (rest < 0.15f) + " (Restkontrast " + rest.ToString("0.00") + ")");

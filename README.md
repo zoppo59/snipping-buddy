@@ -2,7 +2,7 @@
 
 Kleines Windows-Werkzeug, um **vor** der Aufnahme auf den Bildschirm zu schreiben und zu zeichnen. Beim Start friert das Bild ein, du beschriftest es und nimmst dann wie gewohnt mit dem Snipping Tool auf.
 
-- Text mit sechs Schriftarten, fett, kursiv, sieben Farben, Schatten an/aus; die Linienstärke macht die Buchstaben dicker
+- Text mit sechs Schriftarten, fett, kursiv, sieben Farben, Schatten an/aus; eigene Buchstabendicke über − / + neben „Strich“
 - Rechteck, Rechteck mit runden Ecken, Kreis/Ellipse, Wolke, Sprechblase (mit eigenem, mitwachsendem Text)
 - Strich, Pfeil mit einer oder zwei Spitzen, Freihand, OK-Häkchen
 - Unschärfe zum Verwischen von Bereichen (Stärke über das Mausrad). Für Passwörter und andere Geheimnisse besser ein **gefülltes Rechteck** verwenden: Verwischtes lässt sich unter Umständen erraten
