@@ -20,6 +20,10 @@ Das ergibt `snipping-buddy.exe`. Die Datei kann an einen beliebigen Ort kopiert 
 
 Voraussetzung: Windows 10 (ab Version 2004) oder Windows 11.
 
+## Start per Tastenkürzel
+
+In der Palette auf **Tastenkürzel …** klicken und die gewünschte Kombination drücken (Strg+Alt, Strg+Umschalt oder F1–F12). Das Kürzel wird in der Desktop-Verknüpfung `snipping-buddy` gespeichert, es läuft nichts im Hintergrund. Die Verknüpfung muss deshalb auf dem Desktop bleiben.
+
 ## Bedienung
 
 | Taste | Wirkung |

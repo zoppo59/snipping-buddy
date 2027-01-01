@@ -423,11 +423,13 @@ class Palette : Form
         Knopf("Aufnehmen", 8, 234, 128, 32).Click += delegate { haupt.Aufnehmen(); };
         Knopf("Beenden", 143, 234, 128, 32).Click += delegate { haupt.Close(); };
 
-        hilfe.SetBounds(Px(8), Px(272), Px(264), Px(92));
+        Knopf("Tastenkürzel …", 8, 270, 263, 28).Click += delegate { haupt.KuerzelEinstellen(); };
+
+        hilfe.SetBounds(Px(8), Px(306), Px(264), Px(92));
         hilfe.ForeColor = Color.Silver;
         hilfe.Font = new Font("Segoe UI", 12 * f, GraphicsUnit.Pixel);
         Controls.Add(hilfe);
-        ClientSize = new Size(Px(279), Px(368));
+        ClientSize = new Size(Px(279), Px(402));
     }
 
     int Px(int v) { return (int)(v * f); }
@@ -595,6 +597,117 @@ class Palette : Form
     }
 }
 
+// Das Kürzel steckt in der Desktop-Verknüpfung; Windows startet das Werkzeug dann selbst
+static class Kuerzel
+{
+    public static string Verknuepfung
+    {
+        get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "snipping-buddy.lnk"); }
+    }
+
+    // "Ctrl+Alt+S" oder null, wenn die Kombination nicht geeignet ist
+    public static string AusTasten(Keys taste, bool strg, bool alt, bool umschalt)
+    {
+        string name;
+        if (taste >= Keys.A && taste <= Keys.Z) name = taste.ToString();
+        else if (taste >= Keys.D0 && taste <= Keys.D9) name = ((int)(taste - Keys.D0)).ToString();
+        else if (taste >= Keys.F1 && taste <= Keys.F12) name = taste.ToString();
+        else return null;
+
+        bool funktionstaste = taste >= Keys.F1 && taste <= Keys.F12;
+        if (!funktionstaste && !(strg && (alt || umschalt))) return null;
+        // Strg+Alt entspricht AltGr: diese Tasten erzeugen auf deutschen Tastaturen Zeichen wie @ oder €
+        if (strg && alt && !umschalt && "QEM234567890".IndexOf(name, StringComparison.Ordinal) >= 0 && name.Length == 1) return null;
+        return (strg ? "Ctrl+" : "") + (alt ? "Alt+" : "") + (umschalt ? "Shift+" : "") + name;
+    }
+
+    public static string Anzeige(string wert)
+    {
+        return string.IsNullOrEmpty(wert) ? "keines" : wert.Replace("Ctrl", "Strg").Replace("Shift", "Umschalt");
+    }
+
+    static dynamic Oeffne(string pfad)
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        return shell.CreateShortcut(pfad);
+    }
+
+    public static string Lies(string pfad)
+    {
+        if (!System.IO.File.Exists(pfad)) return "";
+        dynamic v = Oeffne(pfad);
+        return (string)v.Hotkey;
+    }
+
+    public static void Speichere(string pfad, string wert)
+    {
+        dynamic v = Oeffne(pfad);
+        v.TargetPath = Application.ExecutablePath;
+        v.WorkingDirectory = System.IO.Path.GetDirectoryName(Application.ExecutablePath);
+        v.Hotkey = wert;
+        v.Save();
+    }
+}
+
+class KuerzelDialog : Form
+{
+    public string Wert;
+
+    public KuerzelDialog(string bisher)
+    {
+        Wert = bisher;
+        Text = "Tastenkürzel zum Starten";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        TopMost = true;
+        KeyPreview = true;
+        AutoScaleMode = AutoScaleMode.None;
+        float f;
+        using (Graphics g = CreateGraphics()) f = g.DpiX / 96f;
+        Font = new Font("Segoe UI", 13 * f, GraphicsUnit.Pixel);
+        ClientSize = new Size((int)(380 * f), (int)(170 * f));
+
+        Label text = new Label();
+        text.Text = "Drücke die gewünschte Kombination, z. B. Strg+Alt+S.\nErlaubt: Strg+Alt, Strg+Umschalt oder F1 bis F12.";
+        text.SetBounds((int)(16 * f), (int)(12 * f), (int)(350 * f), (int)(44 * f));
+        Label wahl = new Label();
+        wahl.Text = Kuerzel.Anzeige(bisher);
+        wahl.Font = new Font("Segoe UI", 22 * f, FontStyle.Bold, GraphicsUnit.Pixel);
+        wahl.TextAlign = ContentAlignment.MiddleCenter;
+        wahl.SetBounds((int)(16 * f), (int)(62 * f), (int)(348 * f), (int)(40 * f));
+        Controls.Add(text);
+        Controls.Add(wahl);
+
+        Button ok = Knopf("Speichern", 16, f, DialogResult.OK);
+        Button weg = Knopf("Kein Kürzel", 136, f, DialogResult.None);
+        weg.Click += delegate { Wert = ""; wahl.Text = Kuerzel.Anzeige(Wert); };
+        Knopf("Abbrechen", 256, f, DialogResult.Cancel);
+
+        KeyDown += delegate(object o, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; return; }
+            if (e.KeyCode == Keys.ControlKey || e.KeyCode == Keys.ShiftKey || e.KeyCode == Keys.Menu) return;
+            string neu = Kuerzel.AusTasten(e.KeyCode, e.Control, e.Alt, e.Shift);
+            if (neu == null) { wahl.Text = "nicht möglich"; Wert = bisher; ok.Enabled = false; }
+            else { wahl.Text = Kuerzel.Anzeige(neu); Wert = neu; ok.Enabled = true; }
+            e.SuppressKeyPress = true;
+        };
+    }
+
+    Button Knopf(string text, int x, float f, DialogResult ergebnis)
+    {
+        Button b = new Tastenlos();
+        b.Text = text;
+        b.SetBounds((int)(x * f), (int)(120 * f), (int)(108 * f), (int)(32 * f));
+        b.DialogResult = ergebnis;
+        b.Click += delegate { if (ergebnis != DialogResult.None) DialogResult = ergebnis; };
+        Controls.Add(b);
+        return b;
+    }
+}
+
 class Fenster : Form
 {
     [DllImport("user32.dll")]
@@ -687,6 +800,20 @@ class Fenster : Form
     {
         if (palette != null) palette.Zeige(werkzeug, Aktuell, aktiv is TextElement);
         Invalidate();
+    }
+
+    public void KuerzelEinstellen()
+    {
+        try
+        {
+            using (KuerzelDialog d = new KuerzelDialog(Kuerzel.Lies(Kuerzel.Verknuepfung)))
+            {
+                palette.Hide();
+                if (d.ShowDialog(this) == DialogResult.OK) Kuerzel.Speichere(Kuerzel.Verknuepfung, d.Wert);
+            }
+        }
+        catch (Exception e) { MessageBox.Show(this, "Das Kürzel ließ sich nicht speichern:\n" + e.Message); }
+        finally { palette.Show(); Activate(); }
     }
 
     public void Aufnehmen()
@@ -1168,6 +1295,30 @@ static class Programm
             using (Graphics g = Graphics.FromImage(grund)) g.Clear(Color.FromArgb(70, 76, 86));
             using (Fenster f = new Fenster(grund, new Rectangle(0, 0, 1000, 530)))
                 f.Probe(ordner + "\\formen.png", ordner + "\\protokoll.txt");
+            // Kürzel in eine Probe-Verknüpfung schreiben und zurücklesen
+            string probe = ordner + "\\probe.lnk";
+            string wert = Kuerzel.AusTasten(Keys.S, true, true, false);
+            Kuerzel.Speichere(probe, wert);
+            string gelesen = Kuerzel.Lies(probe);
+            Kuerzel.Speichere(probe, "");
+            System.IO.File.AppendAllText(ordner + "\\protokoll.txt",
+                "Kürzel gespeichert und gelesen: " + (gelesen == "Alt+Ctrl+S" || gelesen == "Ctrl+Alt+S") + " (" + gelesen + ")\r\n" +
+                "Kürzel entfernt: " + (Kuerzel.Lies(probe) == "") + "\r\n" +
+                "AltGr-Kombination abgelehnt: " + (Kuerzel.AusTasten(Keys.Q, true, true, false) == null) + "\r\n" +
+                "Buchstabe allein abgelehnt: " + (Kuerzel.AusTasten(Keys.S, false, false, false) == null) + "\r\n");
+            System.IO.File.Delete(probe);
+            using (KuerzelDialog d = new KuerzelDialog("Ctrl+Alt+S"))
+            {
+                d.StartPosition = FormStartPosition.Manual;
+                d.Location = new Point(-4000, -4000);
+                d.Show();
+                Application.DoEvents();
+                using (Bitmap b = new Bitmap(d.Width, d.Height))
+                {
+                    d.DrawToBitmap(b, new Rectangle(0, 0, d.Width, d.Height));
+                    b.Save(ordner + "\\dialog.png", ImageFormat.Png);
+                }
+            }
             using (Palette p = new Palette(null))
             {
                 p.Zeige(Werkzeug.Sprechblase, new Stil(), false);
