@@ -21,6 +21,7 @@ class Stil
     public bool Fett = true;
     public bool Kursiv;
     public bool Gefuellt;
+    public bool Schatten = true; // dunkle Kontur um Text
     public Stil Kopie() { return (Stil)MemberwiseClone(); }
 }
 
@@ -75,12 +76,15 @@ class TextElement : Element
 
     public override void Zeichnen(Graphics g, bool marke)
     {
+        float dicke = (Stil.Strich - 1) * 0.35f; // Linienstärke 1 = normale Schrift
         using (GraphicsPath p = Pfad(marke ? Text + "|" : Text))
-        using (Pen a = Stift(Stil.Farbe.GetBrightness() < 0.25f ? Color.White : Color.FromArgb(230, 0, 0, 0), Math.Max(3f, Stil.Groesse / 7f)))
         using (SolidBrush b = new SolidBrush(Stil.Farbe))
         {
-            // Auf gefüllter Form ohne Kontur, sonst wirkt die Schrift verschmiert
-            if (!Stil.Gefuellt) g.DrawPath(a, p);
+            if (Stil.Schatten)
+                using (Pen a = Stift(Stil.Farbe.GetBrightness() < 0.25f ? Color.White : Color.FromArgb(230, 0, 0, 0), Math.Max(3f, Stil.Groesse / 7f) + dicke))
+                    g.DrawPath(a, p);
+            if (dicke > 0)
+                using (Pen d = Stift(Stil.Farbe, dicke)) g.DrawPath(d, p);
             g.FillPath(b, p);
         }
     }
@@ -346,7 +350,7 @@ class Palette : Form
     readonly List<Tastenlos> alle = new List<Tastenlos>();
     int fokus = -1;
     readonly List<Button> farben = new List<Button>(), werkzeuge = new List<Button>(), schriften = new List<Button>();
-    readonly Button fett, kursiv, fuellen;
+    readonly Button fett, kursiv, schatten, fuellen;
     readonly ToolTip tipp = new ToolTip();
 
     public Palette(Fenster haupt)
@@ -408,16 +412,19 @@ class Palette : Form
             schriften.Add(b);
         }
 
-        fett = Knopf("F", 8, 196, 34, 28);
+        fett = Knopf("F", 8, 196, 30, 28);
         fett.Font = new Font("Segoe UI", 14 * f, FontStyle.Bold, GraphicsUnit.Pixel);
         fett.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Fett = !s.Fett; }); };
         tipp.SetToolTip(fett, "Fett");
-        kursiv = Knopf("K", 46, 196, 34, 28);
+        kursiv = Knopf("K", 42, 196, 30, 28);
         kursiv.Font = new Font("Segoe UI", 14 * f, FontStyle.Italic, GraphicsUnit.Pixel);
         kursiv.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Kursiv = !s.Kursiv; }); };
         tipp.SetToolTip(kursiv, "Kursiv");
-        Knopf("A−", 100, 196, 44, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Groesse = Math.Max(12, s.Groesse - 4); }); };
-        Anzeige(groesse, 146, 196, 72);
+        schatten = Knopf("S", 76, 196, 30, 28);
+        schatten.Click += delegate { haupt.SchattenUmschalten(); };
+        tipp.SetToolTip(schatten, "Schatten um den Text an/aus");
+        Knopf("A−", 112, 196, 38, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Groesse = Math.Max(12, s.Groesse - 4); }); };
+        Anzeige(groesse, 152, 196, 66);
         Knopf("A+", 220, 196, 44, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Groesse = Math.Min(200, s.Groesse + 4); }); };
 
         Knopf("Aufnehmen", 8, 234, 128, 32).Click += delegate { haupt.Aufnehmen(); };
@@ -573,6 +580,7 @@ class Palette : Form
         for (int i = 0; i < schriften.Count; i++) Markiere(schriften[i], Schriften[i] == s.Schrift);
         Markiere(fett, s.Fett);
         Markiere(kursiv, s.Kursiv);
+        Markiere(schatten, s.Schatten);
         Markiere(fuellen, s.Gefuellt);
     }
 
@@ -766,7 +774,6 @@ class Fenster : Form
         if (rahmen != null)
         {
             aenderung(rahmen.Stil);
-            aktiv.Stil.Gefuellt = rahmen.Stil.Gefuellt;
             Anpassen();
         }
         // Was am markierten Element eingestellt wird, gilt auch für die nächsten
@@ -778,6 +785,15 @@ class Fenster : Form
             if (aktiv is FormElement) stil.Gefuellt = s.Gefuellt;
             if (rahmen != null) stil.Gefuellt = rahmen.Stil.Gefuellt;
         }
+        Anzeigen();
+    }
+
+    // Eigener Weg, damit das automatische Aus in gefüllten Formen nicht für neue Texte gilt
+    public void SchattenUmschalten()
+    {
+        bool neuerWert = !Aktuell.Schatten;
+        Aktuell.Schatten = neuerWert;
+        stil.Schatten = neuerWert;
         Anzeigen();
     }
 
@@ -937,12 +953,11 @@ class Fenster : Form
             Abschliessen();
             aktiv = Neues(e.Location);
             aktiv.Stil = stil.Kopie();
-            // Text auf einer gefüllten Form braucht keine Kontur, freier Text schon
+            // Text auf einer gefüllten Form beginnt ohne Schatten
             if (aktiv is TextElement)
             {
-                aktiv.Stil.Gefuellt = false;
                 foreach (Element u in elemente)
-                    if (u is FormElement && u.Stil.Gefuellt && u.Trifft(e.Location)) aktiv.Stil.Gefuellt = true;
+                    if (u is FormElement && u.Stil.Gefuellt && u.Trifft(e.Location)) aktiv.Stil.Schatten = false;
             }
             elemente.Add(aktiv);
             neu = !(aktiv is TextElement);
@@ -1009,7 +1024,7 @@ class Fenster : Form
     {
         TextElement t = new TextElement();
         t.Stil = stil.Kopie();
-        t.Stil.Gefuellt = blase.Stil.Gefuellt;
+        if (blase.Stil.Gefuellt) t.Stil.Schatten = false;
         t.Ort = new Point((int)blase.Feld.X + 10, (int)blase.Feld.Y + 8);
         elemente.Add(t);
         rahmen = blase;
@@ -1179,6 +1194,32 @@ class Fenster : Form
 
     void Tippe(string s) { foreach (char c in s) OnKeyPress(new KeyPressEventArgs(c)); }
 
+    // Zählt Textpixel (oder dunkle Schattenpixel) eines Probetextes auf hellem Grund
+    static int Zaehle(float strich, bool mitSchatten, bool dunkle)
+    {
+        TextElement t = new TextElement();
+        t.Stil = new Stil();
+        t.Stil.Strich = strich;
+        t.Stil.Schatten = mitSchatten;
+        t.Text = "Probe";
+        t.Ort = new Point(10, 10);
+        int n = 0;
+        using (Bitmap b = new Bitmap(200, 80))
+        using (Graphics g = Graphics.FromImage(b))
+        {
+            g.Clear(Color.White);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            t.Zeichnen(g, false);
+            for (int x = 0; x < b.Width; x++)
+                for (int y = 0; y < b.Height; y++)
+                {
+                    Color c = b.GetPixel(x, y);
+                    if (dunkle ? c.R < 90 : c.B < 120 && c.R > 180) n++;
+                }
+        }
+        return n;
+    }
+
     public void Probe(string datei, string protokoll)
     {
         List<string> log = new List<string>();
@@ -1246,6 +1287,10 @@ class Fenster : Form
         log.Add("Alt+Nr wählt Form: " + (ellipse && werkzeug == Werkzeug.Freihand));
         Waehle(Werkzeug.Auswahl);
         Ziehe(new Point((int)r.Feld.X, (int)r.Feld.Y + 60), new Point((int)r.Feld.X, (int)r.Feld.Y + 60));
+
+        int duenn = Zaehle(1, false, false), dick = Zaehle(15, false, false);
+        log.Add("Linienstärke verdickt den Text: " + (dick > duenn * 1.2));
+        log.Add("Schatten ein/aus wirkt: " + (Zaehle(5, true, true) > 0 && Zaehle(5, false, true) == 0));
 
         marke = true;
         using (Bitmap b = new Bitmap(bild.Width, bild.Height))

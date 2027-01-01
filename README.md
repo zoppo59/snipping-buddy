@@ -2,7 +2,7 @@
 
 Kleines Windows-Werkzeug, um **vor** der Aufnahme auf den Bildschirm zu schreiben und zu zeichnen. Beim Start friert das Bild ein, du beschriftest es und nimmst dann wie gewohnt mit dem Snipping Tool auf.
 
-- Text mit sechs Schriftarten, fett, kursiv, sieben Farben
+- Text mit sechs Schriftarten, fett, kursiv, sieben Farben, Schatten an/aus; die Linienstärke macht die Buchstaben dicker
 - Rechteck, Rechteck mit runden Ecken, Kreis/Ellipse, Wolke, Sprechblase (mit eigenem, mitwachsendem Text)
 - Strich, Pfeil mit einer oder zwei Spitzen, Freihand
 - Palette, die auf dem Screenshot nicht zu sehen ist
@@ -48,7 +48,7 @@ Möglich sind `Strg`+`Alt`, `Strg`+`Umschalt` oder `F1`–`F12`. Kombinationen w
 
 ## Symbol
 
-Ein orangefarbenes T, von dem ein Pfeil auf eine Schere im Auswahlrahmen zeigt. `icon-zeichnen.ps1` erzeugt daraus die Datei `icon.ico`. Zeigt Windows nach einem Update noch das alte Bild, liegt das am Symbol-Zwischenspeicher: ab- und wieder anmelden, an der Taskleiste lösen und neu anheften.
+Ein gestrichelter Auswahlrahmen mit einem orangefarbenen T und einem Pfeil nach rechts. `icon-zeichnen.ps1` erzeugt daraus die Datei `icon.ico`. Zeigt Windows nach einem Update noch das alte Bild, liegt das am Symbol-Zwischenspeicher: ab- und wieder anmelden, an der Taskleiste lösen und neu anheften.
 
 ## Bedienung
 
