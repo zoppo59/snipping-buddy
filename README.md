@@ -78,9 +78,10 @@ Gefüllte Formen werden in der gewählten Farbe ausgemalt, die Deckkraft lässt 
 | `Strg`+`1` … `6` | Untere Reihe: Sprechblase, Strich, Pfeil, Doppelpfeil, Freihand, Häkchen |
 | `Tab` / `Umschalt`+`Tab`, dann `Enter` | Durch die Palette wandern und auslösen |
 | `Enter` im Text | Neue Zeile |
+| Klick in den Text, Pfeiltasten, `Pos1`/`Ende` | Schreibmarke setzen; `Entf` und Rücktaste löschen einzelne Zeichen |
 | `Umschalt` beim Ziehen | Quadrat/Kreis, Striche in 45°-Schritten |
 | Mausrad | Textgröße bzw. Strichstärke |
-| `Entf` | Markiertes löschen |
+| `Entf` | Markiertes löschen (beim Schreiben: Zeichen rechts) |
 | `Strg`+`Z` | Zuletzt Hinzugefügtes entfernen |
 | `Esc` | Text bzw. Markierung beenden, danach das Werkzeug schließen |
 

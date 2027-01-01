@@ -63,6 +63,86 @@ class TextElement : Element
 {
     public string Text = "";
     public Point Ort;
+    public int Marke; // Position der Schreibmarke im Text
+
+    public void Einfuegen(string s)
+    {
+        Marke = Math.Min(Marke, Text.Length);
+        Text = Text.Insert(Marke, s);
+        Marke += s.Length;
+    }
+
+    public void Rueckwaerts() { if (Marke > 0) Text = Text.Remove(--Marke, 1); }
+    public void Vorwaerts() { if (Marke < Text.Length) Text = Text.Remove(Marke, 1); }
+
+    float Zeilenhoehe
+    {
+        get
+        {
+            using (FontFamily f = new FontFamily(Stil.Schrift))
+            {
+                FontStyle art = f.IsStyleAvailable(FontStyle.Regular) ? FontStyle.Regular : FontStyle.Bold;
+                return Stil.Groesse * f.GetLineSpacing(art) / f.GetEmHeight(art);
+            }
+        }
+    }
+
+    // x-Koordinate, an der die Schreibmarke nach "davor" steht
+    float MarkeX(string davor)
+    {
+        using (GraphicsPath strich = Pfad("|"))
+        using (GraphicsPath p = Pfad(davor + "|"))
+            return p.GetBounds().Right - strich.GetBounds().Width / 2;
+    }
+
+    int Zeilenanfang(int pos) { return pos <= 0 ? 0 : Text.LastIndexOf('\n', pos - 1) + 1; }
+
+    int Zeilenende(int pos)
+    {
+        int e = Text.IndexOf('\n', pos);
+        return e < 0 ? Text.Length : e;
+    }
+
+    // Stelle in der Zeile ab "anfang", die x am nächsten liegt
+    int StelleBei(int anfang, float x)
+    {
+        int beste = anfang, ende = Zeilenende(anfang);
+        float abstand = float.MaxValue;
+        for (int i = anfang; i <= ende; i++)
+        {
+            float d = Math.Abs(MarkeX(Text.Substring(anfang, i - anfang)) - x);
+            if (d < abstand) { abstand = d; beste = i; }
+        }
+        return beste;
+    }
+
+    public void SetzeMarke(Point p)
+    {
+        int zeile = (int)((p.Y - Ort.Y) / Zeilenhoehe), anfang = 0;
+        for (int i = 0; i < zeile; i++)
+        {
+            int ende = Zeilenende(anfang);
+            if (ende >= Text.Length) break;
+            anfang = ende + 1;
+        }
+        Marke = StelleBei(anfang, p.X);
+    }
+
+    public void Bewege(Keys taste)
+    {
+        Marke = Math.Min(Marke, Text.Length);
+        int anfang = Zeilenanfang(Marke), ende = Zeilenende(Marke);
+        if (taste == Keys.Left) Marke = Math.Max(0, Marke - 1);
+        else if (taste == Keys.Right) Marke = Math.Min(Text.Length, Marke + 1);
+        else if (taste == Keys.Home) Marke = anfang;
+        else if (taste == Keys.End) Marke = ende;
+        else
+        {
+            float x = MarkeX(Text.Substring(anfang, Marke - anfang));
+            if (taste == Keys.Up && anfang > 0) Marke = StelleBei(Zeilenanfang(anfang - 1), x);
+            else if (taste == Keys.Down && ende < Text.Length) Marke = StelleBei(ende + 1, x);
+        }
+    }
 
     GraphicsPath Pfad(string text)
     {
@@ -79,7 +159,7 @@ class TextElement : Element
     public override void Zeichnen(Graphics g, bool marke)
     {
         float dicke = (Stil.TextStaerke - 1) * Stil.Groesse * 0.022f;
-        using (GraphicsPath p = Pfad(marke ? Text + "|" : Text))
+        using (GraphicsPath p = Pfad(Text))
         using (SolidBrush b = new SolidBrush(Stil.Farbe))
         {
             if (Stil.Schatten)
@@ -88,6 +168,15 @@ class TextElement : Element
             if (dicke > 0)
                 using (Pen d = Stift(Stil.Farbe, dicke)) g.DrawPath(d, p);
             g.FillPath(b, p);
+        }
+        if (marke)
+        {
+            int stelle = Math.Min(Marke, Text.Length), anfang = Zeilenanfang(stelle);
+            float x = MarkeX(Text.Substring(anfang, stelle - anfang)), h = Zeilenhoehe;
+            float y = Ort.Y;
+            for (int i = 0; i < anfang; i++) if (Text[i] == '\n') y += h;
+            using (Pen a = new Pen(Color.Black, 4)) g.DrawLine(a, x, y + h * 0.12f, x, y + h * 0.92f);
+            using (Pen w = new Pen(Color.White, 2)) g.DrawLine(w, x, y + h * 0.12f, x, y + h * 0.92f);
         }
     }
 
@@ -534,7 +623,7 @@ class Palette : Form
     static string Hinweise(Werkzeug w, bool tippt)
     {
         string a;
-        if (tippt) a = "Enter: neue Zeile · Mausrad: Textgröße\nStrg+V: einfügen · Esc: Text fertig";
+        if (tippt) a = "Klick/Pfeile: Marke · Enter: neue Zeile\nStrg+V: einfügen · Esc: Text fertig";
         else if (w == Werkzeug.Auswahl) a = "Ziehen: verschieben · gelbe Punkte: Größe\nEntf: löschen · Strg+Z: zurück";
         else if (w == Werkzeug.Text) a = "Klicken und schreiben\nMausrad: Textgröße";
         else if (w == Werkzeug.Sprechblase) a = "An der Spitze klicken, ziehen, loslassen\nGelbe Punkte: Größe und Spitze";
@@ -1033,7 +1122,8 @@ class Fenster : Form
 
     bool Greift(Element t)
     {
-        return t != null && (werkzeug == Werkzeug.Auswahl || (werkzeug == Werkzeug.Text && t is TextElement));
+        return t != null && (werkzeug == Werkzeug.Auswahl ||
+            (t is TextElement && (werkzeug == Werkzeug.Text || werkzeug == Werkzeug.Sprechblase || t == aktiv)));
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -1055,11 +1145,22 @@ class Fenster : Form
         if (griff >= 0) return;
 
         // Nur Auswahl- und Textwerkzeug greifen Vorhandenes; Zeichenwerkzeuge zeichnen immer
-        if (werkzeug == Werkzeug.Auswahl || (werkzeug == Werkzeug.Text && t is TextElement))
+        if (werkzeug == Werkzeug.Auswahl || Greift(t))
         {
             if (t != aktiv) Abschliessen();
             aktiv = t;
             zieht = t != null;
+            TextElement text = t as TextElement;
+            if (text != null)
+            {
+                text.SetzeMarke(e.Location);
+                // Text einer Sprechblase: sie wächst wieder mit
+                foreach (Element u in elemente)
+                {
+                    FormElement b = u as FormElement;
+                    if (b != null && b.Art == Werkzeug.Sprechblase && b.Feld.Contains(text.Ort)) rahmen = b;
+                }
+            }
             FormElement form = t as FormElement;
             if (form != null && !(form is UnschaerfeElement))
                 foreach (Element u in elemente)
@@ -1189,11 +1290,16 @@ class Fenster : Form
         // Marken ausblenden, bevor Win+Umschalt+S aufnimmt
         if (e.KeyCode == Keys.LWin || e.KeyCode == Keys.RWin) { marke = false; Refresh(); }
         else if (e.KeyCode == Keys.Escape) { if (aktiv != null) { Abschliessen(); Anzeigen(); } else Close(); }
-        else if (e.KeyCode == Keys.Delete) Loeschen();
+        else if (e.KeyCode == Keys.Delete)
+        {
+            // Beim Schreiben löscht Entf das Zeichen rechts, beim Auswählen das ganze Element
+            if (t != null && werkzeug != Werkzeug.Auswahl) { t.Vorwaerts(); marke = true; Invalidate(); }
+            else Loeschen();
+        }
         else if (e.Control && e.KeyCode == Keys.Z) Zurueck();
         else if (e.Control && e.KeyCode == Keys.V && t != null && Clipboard.ContainsText())
         {
-            t.Text += Clipboard.GetText().Replace("\r", "");
+            t.Einfuegen(Clipboard.GetText().Replace("\r", ""));
             Anpassen();
             Invalidate();
         }
@@ -1216,10 +1322,10 @@ class Fenster : Form
         marke = true;
         if (e.KeyChar == '\b')
         {
-            if (t.Text.Length > 0) t.Text = t.Text.Substring(0, t.Text.Length - 1);
+            t.Rueckwaerts();
         }
-        else if (e.KeyChar == '\r') t.Text += "\n";
-        else if (!char.IsControl(e.KeyChar)) t.Text += e.KeyChar;
+        else if (e.KeyChar == '\r') t.Einfuegen("\n");
+        else if (!char.IsControl(e.KeyChar)) t.Einfuegen(e.KeyChar.ToString());
         Anpassen();
         Invalidate();
     }
@@ -1229,6 +1335,15 @@ class Fenster : Form
         Keys k = taste & Keys.KeyCode, mod = taste & Keys.Modifiers;
         int ziffer = k >= Keys.D1 && k <= Keys.D9 ? k - Keys.D1 : -1;
 
+        TextElement offen = aktiv as TextElement;
+        if (offen != null && mod == Keys.None &&
+            (k == Keys.Left || k == Keys.Right || k == Keys.Up || k == Keys.Down || k == Keys.Home || k == Keys.End))
+        {
+            offen.Bewege(k);
+            marke = true;
+            Invalidate();
+            return true;
+        }
         if (mod == Keys.Alt && k == Keys.B) { Waehle(Werkzeug.Unschaerfe); return true; }
         // Alt+Nr: obere Werkzeugreihe, Strg+Nr: untere, Strg+Umschalt+Nr: Farbe (auch beim Tippen)
         if (mod == Keys.Alt && ziffer >= 0 && ziffer < 6) { Waehle((Werkzeug)ziffer); return true; }
@@ -1382,6 +1497,31 @@ class Fenster : Form
         }
     }
 
+    static bool Markenprobe()
+    {
+        TextElement t = new TextElement();
+        t.Stil = new Stil();
+        t.Ort = new Point(10, 10);
+        t.Einfuegen("Hallo Welt\nzweite");
+        // Klick ganz links, ganz rechts und zwischen zwei Zeichen
+        t.SetzeMarke(new Point(0, 30));
+        bool links = t.Marke == 0;
+        t.SetzeMarke(new Point(900, 30));
+        bool rechts = t.Marke == 10;
+        t.Marke = 5;
+        t.Einfuegen(",");
+        t.Rueckwaerts();
+        t.Vorwaerts();
+        t.Einfuegen("-");
+        bool mitte = t.Text == "Hallo-Welt\nzweite";
+        t.Bewege(Keys.Home);
+        bool anfang = t.Marke == 0;
+        t.Bewege(Keys.Down);
+        t.Bewege(Keys.End);
+        bool unten = t.Marke == t.Text.Length;
+        return links && rechts && mitte && anfang && unten;
+    }
+
     public void Probe(string datei, string protokoll)
     {
         List<string> log = new List<string>();
@@ -1476,6 +1616,8 @@ class Fenster : Form
         Waehle(Werkzeug.Auswahl);
         Ziehe(new Point((int)r.Feld.X, (int)r.Feld.Y + 60), new Point((int)r.Feld.X, (int)r.Feld.Y + 60));
         n = elemente.Count;
+
+        log.Add("Bearbeiten mitten im Text: " + Markenprobe());
 
         marke = true;
         using (Bitmap b = new Bitmap(bild.Width, bild.Height))
