@@ -15,15 +15,15 @@ enum Werkzeug { Auswahl, Text, Rechteck, Rund, Ellipse, Wolke, Sprechblase, Lini
 class Stil
 {
     public Color Farbe = Color.FromArgb(255, 176, 0);
-    public float Strich = 5f;
+    public float Strich = 2f;
     public int TextStaerke = 1;       // 1 = normale Schrift, höher = dickere Buchstaben
     public float Groesse = 32f;
     public string Schrift = "Segoe UI";
-    public bool Fett = true;
+    public bool Fett;
     public bool Kursiv;
     public bool Gefuellt;
     public int Deckung = 100;         // Deckkraft der Füllung in Prozent
-    public bool Schatten = true; // dunkle Kontur um Text
+    public bool Schatten;             // dunkle Kontur um Text
     public Stil Kopie() { return (Stil)MemberwiseClone(); }
 }
 
