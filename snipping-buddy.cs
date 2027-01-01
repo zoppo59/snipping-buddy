@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-enum Werkzeug { Auswahl, Text, Rechteck, Rund, Ellipse, Wolke, Sprechblase, Linie, Pfeil, Doppelpfeil, Freihand }
+enum Werkzeug { Auswahl, Text, Rechteck, Rund, Ellipse, Wolke, Sprechblase, Linie, Pfeil, Doppelpfeil, Freihand, Haken }
 
 // Einstellungen, die für neue Elemente gelten
 class Stil
@@ -127,6 +127,8 @@ class FormElement : Element
         if (Art == Werkzeug.Rechteck) p.AddRectangle(r);
         else if (Art == Werkzeug.Ellipse) p.AddEllipse(r);
         else if (Art == Werkzeug.Wolke) Wolke(p, r);
+        else if (Art == Werkzeug.Haken) p.AddLines(new PointF[] {
+            new PointF(r.X, r.Y + r.Height * 0.55f), new PointF(r.X + r.Width * 0.36f, r.Bottom), new PointF(r.Right, r.Y) });
         else Rundes(p, r, Art == Werkzeug.Sprechblase);
         return p;
     }
@@ -186,6 +188,12 @@ class FormElement : Element
     {
         using (GraphicsPath p = Pfad())
         {
+            if (Art == Werkzeug.Haken)
+            {
+                using (Pen a = Stift(Rand, Stil.Strich * 1.8f + 4)) g.DrawPath(a, p);
+                using (Pen h = Stift(Stil.Farbe, Stil.Strich * 1.8f)) g.DrawPath(h, p);
+                return;
+            }
             if (Stil.Gefuellt)
             {
                 Color f = Stil.Farbe.GetBrightness() > 0.9f ? Color.FromArgb(235, 30, 33, 38) : Color.FromArgb(240, 255, 255, 255);
@@ -199,7 +207,7 @@ class FormElement : Element
     {
         using (GraphicsPath p = Pfad())
         using (Pen s = Stift(Color.Black, Stil.Strich + 12))
-            return p.IsOutlineVisible(pt, s) || (Stil.Gefuellt && p.IsVisible(pt));
+            return p.IsOutlineVisible(pt, s) || (Stil.Gefuellt && Art != Werkzeug.Haken && p.IsVisible(pt));
     }
 
     public override void Verschieben(int dx, int dy) { A.Offset(dx, dy); B.Offset(dx, dy); Spitze.Offset(dx, dy); }
@@ -368,8 +376,8 @@ class Palette : Form
 
         // Werkzeuge, sechs je Reihe
         string[] namen = { "Auswählen / verschieben", "Text", "Rechteck", "Rechteck mit runden Ecken", "Kreis / Ellipse (Umschalt = Kreis)",
-            "Wolke", "Sprechblase (gelben Punkt an der Zacke ziehen)", "Strich", "Pfeil mit einer Spitze", "Pfeil mit zwei Spitzen", "Freihand" };
-        string[] tasten = { "M", "T", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9" };
+            "Wolke", "Sprechblase (gelben Punkt an der Zacke ziehen)", "Strich", "Pfeil mit einer Spitze", "Pfeil mit zwei Spitzen", "Freihand", "OK-Häkchen (Klick oder aufziehen)" };
+        string[] tasten = { "Alt+1 oder M", "Alt+2 oder T", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Strg+1", "Strg+2", "Strg+3", "Strg+4", "Strg+5", "Strg+6" };
         for (int i = 0; i < namen.Length; i++)
         {
             Werkzeug w = (Werkzeug)i;
@@ -487,9 +495,10 @@ class Palette : Form
         else if (w == Werkzeug.Text) a = "Klicken und schreiben\nMausrad: Textgröße";
         else if (w == Werkzeug.Sprechblase) a = "Aufziehen, dann gleich schreiben\nGelber Punkt: Zacke · Mausrad: Strich";
         else if (w == Werkzeug.Linie || w == Werkzeug.Pfeil || w == Werkzeug.Doppelpfeil) a = "Umschalt: 45°-Schritte\nMausrad: Strich dicker/dünner";
+        else if (w == Werkzeug.Haken) a = "Klicken setzt ein Häkchen, Aufziehen bestimmt die Größe\nMausrad: Strich";
         else if (w == Werkzeug.Freihand) a = "Mit gedrückter Maustaste zeichnen\nMausrad: Strich dicker/dünner";
         else a = "Umschalt: Quadrat / Kreis\nMausrad: Strich dicker/dünner";
-        return a + (tippt ? "\nFarbe: Strg+1–7 · Formen: Alt+1–9" : "\nFarbe: 1–7 · M: bewegen · T: Text\nFormen: Alt+1–9") + "\nTab: Optionen wählen, Enter: auslösen";
+        return a + (tippt ? "\nFarbe: Strg+Umschalt+1–7" : "\nFarbe: 1–7 · M: bewegen · T: Text") + "\nReihe 1: Alt+1–6 · Reihe 2: Strg+1–6\nTab: Optionen wählen, Enter: auslösen";
     }
 
     void Anzeige(Label l, int x, int y, int b)
@@ -1011,6 +1020,11 @@ class Fenster : Form
         // Ein bloßer Klick ohne Ziehen erzeugt keine Form
         FormElement x = aktiv as FormElement;
         LinienElement l = aktiv as LinienElement;
+        if (neu && x != null && x.Art == Werkzeug.Haken && (x.Feld.Width < 6 || x.Feld.Height < 6))
+        {
+            x.B = new Point(x.A.X + 24, x.A.Y + 20);
+            x.A = new Point(x.A.X - 24, x.A.Y - 20);
+        }
         if (neu && ((x != null && (x.Feld.Width < 6 || x.Feld.Height < 6)) ||
                     (l != null && Math.Abs(l.A.X - l.B.X) + Math.Abs(l.A.Y - l.B.Y) < 8))) Loeschen();
         else if (neu && x != null && x.Art == Werkzeug.Sprechblase) Beschrifte(x);
@@ -1099,8 +1113,10 @@ class Fenster : Form
         Keys k = taste & Keys.KeyCode, mod = taste & Keys.Modifiers;
         int ziffer = k >= Keys.D1 && k <= Keys.D9 ? k - Keys.D1 : -1;
 
-        if (mod == Keys.Alt && ziffer >= 0) { Waehle(Werkzeug.Rechteck + ziffer); return true; }
-        if (mod == Keys.Control && ziffer >= 0 && ziffer < Farben.Length) { SetzeFarbe(Farben[ziffer]); return true; }
+        // Alt+Nr: obere Werkzeugreihe, Strg+Nr: untere, Strg+Umschalt+Nr: Farbe (auch beim Tippen)
+        if (mod == Keys.Alt && ziffer >= 0 && ziffer < 6) { Waehle((Werkzeug)ziffer); return true; }
+        if (mod == Keys.Control && ziffer >= 0 && ziffer < 6) { Waehle((Werkzeug)(6 + ziffer)); return true; }
+        if (mod == (Keys.Control | Keys.Shift) && ziffer >= 0 && ziffer < Farben.Length) { SetzeFarbe(Farben[ziffer]); return true; }
         if (palette != null)
         {
             if (k == Keys.Tab && (mod == Keys.None || mod == Keys.Shift)) { palette.Weiter(mod == Keys.Shift ? -1 : 1); return true; }
@@ -1282,9 +1298,17 @@ class Fenster : Form
         Tippe("3"); log.Add("Zifferntaste wählt Farbe: " + (stil.Farbe == Farben[2]));
         Message msg = new Message();
         ProcessCmdKey(ref msg, Keys.Alt | Keys.D3);
-        bool ellipse = werkzeug == Werkzeug.Ellipse;
-        ProcessCmdKey(ref msg, Keys.Alt | Keys.D9);
-        log.Add("Alt+Nr wählt Form: " + (ellipse && werkzeug == Werkzeug.Freihand));
+        bool oben = werkzeug == Werkzeug.Rechteck;
+        ProcessCmdKey(ref msg, Keys.Control | Keys.D6);
+        log.Add("Alt+Nr obere, Strg+Nr untere Reihe: " + (oben && werkzeug == Werkzeug.Haken));
+        ProcessCmdKey(ref msg, Keys.Control | Keys.Shift | Keys.D4);
+        log.Add("Strg+Umschalt+Nr wählt Farbe: " + (stil.Farbe == Farben[3]));
+        Ziehe(new Point(700, 360), new Point(700, 360));
+        FormElement haken = (FormElement)elemente[elemente.Count - 1];
+        log.Add("Klick setzt Häkchen: " + (haken.Art == Werkzeug.Haken && haken.Feld.Width == 48));
+        Waehle(Werkzeug.Haken); Ziehe(new Point(770, 330), new Point(860, 400));
+        Abschliessen();
+        n = elemente.Count;
         Waehle(Werkzeug.Auswahl);
         Ziehe(new Point((int)r.Feld.X, (int)r.Feld.Y + 60), new Point((int)r.Feld.X, (int)r.Feld.Y + 60));
 

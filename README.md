@@ -4,7 +4,7 @@ Kleines Windows-Werkzeug, um **vor** der Aufnahme auf den Bildschirm zu schreibe
 
 - Text mit sechs Schriftarten, fett, kursiv, sieben Farben, Schatten an/aus; die Linienstärke macht die Buchstaben dicker
 - Rechteck, Rechteck mit runden Ecken, Kreis/Ellipse, Wolke, Sprechblase (mit eigenem, mitwachsendem Text)
-- Strich, Pfeil mit einer oder zwei Spitzen, Freihand
+- Strich, Pfeil mit einer oder zwei Spitzen, Freihand, OK-Häkchen
 - Palette, die auf dem Screenshot nicht zu sehen ist
 - Beendet sich selbst, sobald die Aufnahme in der Zwischenablage liegt
 
@@ -64,10 +64,10 @@ Ein gestrichelter Auswahlrahmen mit einem orangefarbenen T und einem Pfeil nach 
 
 | Taste | Wirkung |
 |---|---|
-| `1` – `7` (beim Tippen `Strg`+Nr.) | Farbe |
-| `M` | Auswählen und verschieben |
-| `T` | Text |
-| `Alt`+`1` … `9` | Rechteck, rundes Rechteck, Ellipse, Wolke, Sprechblase, Strich, Pfeil, Doppelpfeil, Freihand |
+| `1` – `7` (beim Tippen `Strg`+`Umschalt`+Nr.) | Farbe |
+| `M` / `T` | Auswählen und verschieben / Text |
+| `Alt`+`1` … `6` | Obere Reihe: Auswählen, Text, Rechteck, rundes Rechteck, Ellipse, Wolke |
+| `Strg`+`1` … `6` | Untere Reihe: Sprechblase, Strich, Pfeil, Doppelpfeil, Freihand, Häkchen |
 | `Tab` / `Umschalt`+`Tab`, dann `Enter` | Durch die Palette wandern und auslösen |
 | `Enter` im Text | Neue Zeile |
 | `Umschalt` beim Ziehen | Quadrat/Kreis, Striche in 45°-Schritten |
