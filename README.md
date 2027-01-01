@@ -1,6 +1,6 @@
 # snipping-buddy
 
-Kleines Windows-Werkzeug, um **vor** der Aufnahme auf den Bildschirm zu schreiben und zu zeichnen. Beim Start friert das Bild ein, du beschriftest es und nimmst dann wie gewohnt mit dem Snipping Tool auf. Snipping-buddy startet das Snipping-ool von Windows hierbei automatisch.
+Kleines Windows-Werkzeug, um **vor** der Aufnahme auf den Bildschirm zu schreiben und zu zeichnen. Beim Start friert das Bild ein, du beschriftest es und nimmst dann wie gewohnt mit dem Snipping Tool auf. Mit dem Knopf **Aufnehmen** startet snipping-buddy das Snipping Tool von Windows.
 
 - Text mit sechs Schriftarten, fett, kursiv, sieben Farben, Schatten an/aus; eigene Buchstabendicke über − / + neben „Strich“
 - Rechteck, Rechteck mit runden Ecken, Kreis/Ellipse, Wolke, Sprechblase (mit eigenem, mitwachsendem Text)
