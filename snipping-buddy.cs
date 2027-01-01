@@ -1522,6 +1522,30 @@ class Fenster : Form
         return links && rechts && mitte && anfang && unten;
     }
 
+    // Beispielbild für die Beschreibung: gezeichnet auf ein erfundenes Fenster
+    public void Beispiel(string datei)
+    {
+        hinweis = false;
+        Waehle(Werkzeug.Unschaerfe); Ziehe(new Point(300, 168), new Point(550, 200));
+        Waehle(Werkzeug.Rund); SetzeFarbe(Farben[0]); Ziehe(new Point(616, 370), new Point(792, 430));
+        Waehle(Werkzeug.Sprechblase); SetzeFarbe(Farben[4]); Aendern(delegate(Stil s) { s.Gefuellt = true; });
+        Ziehe(new Point(630, 368), new Point(610, 262));
+        Tippe("Hier speichern");
+        Waehle(Werkzeug.Pfeil); Aendern(delegate(Stil s) { s.Gefuellt = false; }); SetzeFarbe(Farben[1]);
+        Ziehe(new Point(640, 150), new Point(562, 180));
+        Waehle(Werkzeug.Text); Aendern(delegate(Stil s) { s.Groesse = 28; });
+        Ziehe(new Point(580, 128), new Point(580, 128)); Tippe("unkenntlich gemacht");
+        Waehle(Werkzeug.Haken); SetzeFarbe(Farben[3]); Ziehe(new Point(450, 243), new Point(450, 243));
+        Abschliessen();
+        marke = false;
+        using (Bitmap b = new Bitmap(bild.Width, bild.Height))
+        using (Graphics g = Graphics.FromImage(b))
+        {
+            Malen(g);
+            b.Save(datei, ImageFormat.Png);
+        }
+    }
+
     public void Probe(string datei, string protokoll)
     {
         List<string> log = new List<string>();
@@ -1658,11 +1682,48 @@ static class Programm
         }
     }
 
+    static void Beispielbilder(string ordner)
+    {
+        Bitmap grund = new Bitmap(880, 480);
+        using (Graphics g = Graphics.FromImage(grund))
+        using (Font t = new Font("Segoe UI", 18, GraphicsUnit.Pixel))
+        using (Font k = new Font("Segoe UI", 24, FontStyle.Bold, GraphicsUnit.Pixel))
+        {
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.Clear(Color.FromArgb(36, 39, 46));
+            g.FillRectangle(Brushes.WhiteSmoke, 40, 40, 800, 410);
+            g.FillRectangle(Brushes.Gainsboro, 40, 40, 800, 48);
+            g.DrawString("Beispiel: Konto-Einstellungen", t, Brushes.Black, 56, 52);
+            string[,] zeilen = { { "Benutzer", "Erika Muster" }, { "E-Mail", "erika.muster@example.com" }, { "Benachrichtigungen", "eingeschaltet" } };
+            for (int i = 0; i < 3; i++)
+            {
+                g.DrawString(zeilen[i, 0], k, Brushes.DimGray, 70, 108 + i * 60);
+                g.DrawString(zeilen[i, 1], t, Brushes.Black, 310, 170 + (i - 1) * 60 + (i == 0 ? 0 : 0));
+            }
+            g.FillRectangle(Brushes.SteelBlue, 630, 380, 148, 40);
+            g.DrawString("Speichern", t, Brushes.White, 662, 387);
+        }
+        using (Fenster f = new Fenster(grund, new Rectangle(0, 0, 880, 480))) f.Beispiel(ordner + "\\beispiel.png");
+        using (Palette p = new Palette(null))
+        {
+            p.Zeige(Werkzeug.Text, new Stil(), false);
+            p.Location = new Point(-4000, -4000);
+            p.Show();
+            Application.DoEvents();
+            using (Bitmap b = new Bitmap(p.Width, p.Height))
+            {
+                p.DrawToBitmap(b, new Rectangle(0, 0, p.Width, p.Height));
+                b.Save(ordner + "\\palette-doku.png", ImageFormat.Png);
+            }
+        }
+    }
+
     // Schreibt Testbilder in den angegebenen Ordner
     static void Testlauf(string ordner)
     {
         try
         {
+            Beispielbilder(ordner);
             Bitmap grund = new Bitmap(1000, 530);
             using (Graphics g = Graphics.FromImage(grund)) g.Clear(Color.FromArgb(70, 76, 86));
             using (Fenster f = new Fenster(grund, new Rectangle(0, 0, 1000, 530)))

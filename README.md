@@ -9,6 +9,12 @@ Kleines Windows-Werkzeug, um **vor** der Aufnahme auf den Bildschirm zu schreibe
 - Palette, die auf dem Screenshot nicht zu sehen ist
 - Beendet sich selbst, sobald die Aufnahme in der Zwischenablage liegt
 
+![Beispiel: Unschärfe, Pfeil, Text, Häkchen, Sprechblase und Rahmen auf einem Beispielfenster](bilder/beispiel.png)
+
+<img src="bilder/palette.png" alt="Die Werkzeugpalette" width="285">
+
+*Die Bilder zeigen die Ausgabe des Werkzeugs auf einem erfundenen Beispielfenster.*
+
 ## Schön schlank
 
 - Eine einzige kleine `.exe` aus einer Quelltextdatei, ohne Installation und ohne Zusatzpakete
