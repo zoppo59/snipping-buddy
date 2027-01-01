@@ -5,6 +5,7 @@ Kleines Windows-Werkzeug, um **vor** der Aufnahme auf den Bildschirm zu schreibe
 - Text mit sechs Schriftarten, fett, kursiv, sieben Farben, Schatten an/aus; die Linienstärke macht die Buchstaben dicker
 - Rechteck, Rechteck mit runden Ecken, Kreis/Ellipse, Wolke, Sprechblase (mit eigenem, mitwachsendem Text)
 - Strich, Pfeil mit einer oder zwei Spitzen, Freihand, OK-Häkchen
+- Unschärfe zum Verwischen von Bereichen (Stärke über das Mausrad). Für Passwörter und andere Geheimnisse besser ein **gefülltes Rechteck** verwenden: Verwischtes lässt sich unter Umständen erraten
 - Palette, die auf dem Screenshot nicht zu sehen ist
 - Beendet sich selbst, sobald die Aufnahme in der Zwischenablage liegt
 
@@ -66,6 +67,7 @@ Ein gestrichelter Auswahlrahmen mit einem orangefarbenen T und einem Pfeil nach 
 |---|---|
 | `1` – `7` (beim Tippen `Strg`+`Umschalt`+Nr.) | Farbe |
 | `M` / `T` | Auswählen und verschieben / Text |
+| `B` oder `Alt`+`B` | Unschärfe |
 | `Alt`+`1` … `6` | Obere Reihe: Auswählen, Text, Rechteck, rundes Rechteck, Ellipse, Wolke |
 | `Strg`+`1` … `6` | Untere Reihe: Sprechblase, Strich, Pfeil, Doppelpfeil, Freihand, Häkchen |
 | `Tab` / `Umschalt`+`Tab`, dann `Enter` | Durch die Palette wandern und auslösen |

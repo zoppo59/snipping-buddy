@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-enum Werkzeug { Auswahl, Text, Rechteck, Rund, Ellipse, Wolke, Sprechblase, Linie, Pfeil, Doppelpfeil, Freihand, Haken }
+enum Werkzeug { Auswahl, Text, Rechteck, Rund, Ellipse, Wolke, Sprechblase, Linie, Pfeil, Doppelpfeil, Freihand, Haken, Unschaerfe }
 
 // Einstellungen, die für neue Elemente gelten
 class Stil
@@ -196,7 +196,7 @@ class FormElement : Element
             }
             if (Stil.Gefuellt)
             {
-                Color f = Stil.Farbe.GetBrightness() > 0.9f ? Color.FromArgb(235, 30, 33, 38) : Color.FromArgb(240, 255, 255, 255);
+                Color f = Stil.Farbe.GetBrightness() > 0.9f ? Color.FromArgb(30, 33, 38) : Color.White;
                 using (SolidBrush b = new SolidBrush(f)) g.FillPath(b, p);
             }
             Umriss(g, p);
@@ -231,6 +231,39 @@ class FormElement : Element
         }
         B = p;
     }
+}
+
+// Verwischt den Bildschirmausschnitt darunter; die Linienstärke bestimmt, wie stark
+class UnschaerfeElement : FormElement
+{
+    public Bitmap Quelle;
+
+    public override void Zeichnen(Graphics g, bool marke)
+    {
+        Rectangle r = Rectangle.Intersect(Rectangle.Round(Feld), new Rectangle(Point.Empty, Quelle.Size));
+        if (r.Width < 2 || r.Height < 2) return;
+        int block = 8 + (int)Stil.Strich * 2;
+        GraphicsState alt = g.Save();
+        using (Bitmap klein = new Bitmap(Math.Max(1, r.Width / block), Math.Max(1, r.Height / block)))
+        using (ImageAttributes rand = new ImageAttributes())
+        {
+            rand.SetWrapMode(WrapMode.TileFlipXY); // sonst werden die Ränder durchsichtig
+            using (Graphics k = Graphics.FromImage(klein))
+            {
+                k.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                k.PixelOffsetMode = PixelOffsetMode.Half;
+                k.DrawImage(Quelle, new Rectangle(Point.Empty, klein.Size), r.X, r.Y, r.Width, r.Height, GraphicsUnit.Pixel, rand);
+            }
+            g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.DrawImage(klein, r, 0, 0, klein.Width, klein.Height, GraphicsUnit.Pixel, rand);
+        }
+        g.Restore(alt);
+        if (marke)
+            using (Pen p = new Pen(Color.Yellow, 1)) { p.DashStyle = DashStyle.Dash; g.DrawRectangle(p, r); }
+    }
+
+    public override bool Trifft(Point pt) { return Feld.Contains(pt); }
 }
 
 class LinienElement : Element
@@ -376,8 +409,8 @@ class Palette : Form
 
         // Werkzeuge, sechs je Reihe
         string[] namen = { "Auswählen / verschieben", "Text", "Rechteck", "Rechteck mit runden Ecken", "Kreis / Ellipse (Umschalt = Kreis)",
-            "Wolke", "Sprechblase (gelben Punkt an der Zacke ziehen)", "Strich", "Pfeil mit einer Spitze", "Pfeil mit zwei Spitzen", "Freihand", "OK-Häkchen (Klick oder aufziehen)" };
-        string[] tasten = { "Alt+1 oder M", "Alt+2 oder T", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Strg+1", "Strg+2", "Strg+3", "Strg+4", "Strg+5", "Strg+6" };
+            "Wolke", "Sprechblase (gelben Punkt an der Zacke ziehen)", "Strich", "Pfeil mit einer Spitze", "Pfeil mit zwei Spitzen", "Freihand", "OK-Häkchen (Klick oder aufziehen)", "Unschärfe" };
+        string[] tasten = { "Alt+1 oder M", "Alt+2 oder T", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Strg+1", "Strg+2", "Strg+3", "Strg+4", "Strg+5", "Strg+6", "B oder Alt+B" };
         for (int i = 0; i < namen.Length; i++)
         {
             Werkzeug w = (Werkzeug)i;
@@ -388,63 +421,65 @@ class Palette : Form
             werkzeuge.Add(b);
         }
 
+        Beschriftung("Unschärfe (B)", 52, 87, 100);
+
         for (int i = 0; i < Fenster.Farben.Length; i++)
         {
             Color c = Fenster.Farben[i];
-            Button b = Knopf("", 8 + i * 33, 88, 30, 28);
+            Button b = Knopf("", 8 + i * 33, 126, 30, 28);
             b.BackColor = c;
             b.Text = (i + 1).ToString();
             b.ForeColor = c.GetBrightness() < 0.45f ? Color.White : Color.Black;
             b.Click += delegate { haupt.SetzeFarbe(c); };
             farben.Add(b);
         }
-        fuellen = Knopf("", 239, 88, 30, 28);
+        fuellen = Knopf("", 239, 126, 30, 28);
         Bitmap quadrat = new Bitmap(Px(16), Px(14));
         using (Graphics g = Graphics.FromImage(quadrat)) g.Clear(Color.Gainsboro);
         fuellen.Image = quadrat;
         tipp.SetToolTip(fuellen, "Füllung für Formen an/aus");
         fuellen.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Gefuellt = !s.Gefuellt; }); };
 
-        Beschriftung("Strich", 8, 122, 48);
-        Knopf("−", 58, 122, 34, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Strich = Math.Max(1, s.Strich - 1); }); };
-        Anzeige(strich, 94, 122, 40);
-        Knopf("+", 136, 122, 34, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Strich = Math.Min(40, s.Strich + 1); }); };
+        Beschriftung("Strich", 8, 160, 48);
+        Knopf("−", 58, 160, 34, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Strich = Math.Max(1, s.Strich - 1); }); };
+        Anzeige(strich, 94, 160, 40);
+        Knopf("+", 136, 160, 34, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Strich = Math.Min(40, s.Strich + 1); }); };
 
         for (int i = 0; i < Schriften.Length; i++)
         {
             string name = Schriften[i];
-            Button b = Knopf("Ab", 8 + i * 44, 158, 40, 32);
+            Button b = Knopf("Ab", 8 + i * 44, 196, 40, 32);
             b.Font = new Font(name, 15 * f, GraphicsUnit.Pixel);
             b.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Schrift = name; }); };
             tipp.SetToolTip(b, name);
             schriften.Add(b);
         }
 
-        fett = Knopf("F", 8, 196, 30, 28);
+        fett = Knopf("F", 8, 234, 30, 28);
         fett.Font = new Font("Segoe UI", 14 * f, FontStyle.Bold, GraphicsUnit.Pixel);
         fett.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Fett = !s.Fett; }); };
         tipp.SetToolTip(fett, "Fett");
-        kursiv = Knopf("K", 42, 196, 30, 28);
+        kursiv = Knopf("K", 42, 234, 30, 28);
         kursiv.Font = new Font("Segoe UI", 14 * f, FontStyle.Italic, GraphicsUnit.Pixel);
         kursiv.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Kursiv = !s.Kursiv; }); };
         tipp.SetToolTip(kursiv, "Kursiv");
-        schatten = Knopf("S", 76, 196, 30, 28);
+        schatten = Knopf("S", 76, 234, 30, 28);
         schatten.Click += delegate { haupt.SchattenUmschalten(); };
         tipp.SetToolTip(schatten, "Schatten um den Text an/aus");
-        Knopf("A−", 112, 196, 38, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Groesse = Math.Max(12, s.Groesse - 4); }); };
-        Anzeige(groesse, 152, 196, 66);
-        Knopf("A+", 220, 196, 44, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Groesse = Math.Min(200, s.Groesse + 4); }); };
+        Knopf("A−", 112, 234, 38, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Groesse = Math.Max(12, s.Groesse - 4); }); };
+        Anzeige(groesse, 152, 234, 66);
+        Knopf("A+", 220, 234, 44, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Groesse = Math.Min(200, s.Groesse + 4); }); };
 
-        Knopf("Aufnehmen", 8, 234, 128, 32).Click += delegate { haupt.Aufnehmen(); };
-        Knopf("Beenden", 143, 234, 128, 32).Click += delegate { haupt.Close(); };
+        Knopf("Aufnehmen", 8, 272, 128, 32).Click += delegate { haupt.Aufnehmen(); };
+        Knopf("Beenden", 143, 272, 128, 32).Click += delegate { haupt.Close(); };
 
-        Knopf("Tastenkürzel …", 8, 270, 263, 28).Click += delegate { haupt.KuerzelEinstellen(); };
+        Knopf("Tastenkürzel …", 8, 308, 263, 28).Click += delegate { haupt.KuerzelEinstellen(); };
 
-        hilfe.SetBounds(Px(8), Px(306), Px(264), Px(92));
+        hilfe.SetBounds(Px(8), Px(344), Px(264), Px(92));
         hilfe.ForeColor = Color.Silver;
         hilfe.Font = new Font("Segoe UI", 12 * f, GraphicsUnit.Pixel);
         Controls.Add(hilfe);
-        ClientSize = new Size(Px(279), Px(402));
+        ClientSize = new Size(Px(279), Px(440));
     }
 
     int Px(int v) { return (int)(v * f); }
@@ -495,6 +530,7 @@ class Palette : Form
         else if (w == Werkzeug.Text) a = "Klicken und schreiben\nMausrad: Textgröße";
         else if (w == Werkzeug.Sprechblase) a = "Aufziehen, dann gleich schreiben\nGelber Punkt: Zacke · Mausrad: Strich";
         else if (w == Werkzeug.Linie || w == Werkzeug.Pfeil || w == Werkzeug.Doppelpfeil) a = "Umschalt: 45°-Schritte\nMausrad: Strich dicker/dünner";
+        else if (w == Werkzeug.Unschaerfe) a = "Bereich aufziehen, er wird verwischt\nMausrad: stärker / schwächer";
         else if (w == Werkzeug.Haken) a = "Klicken setzt ein Häkchen, Aufziehen bestimmt die Größe\nMausrad: Strich";
         else if (w == Werkzeug.Freihand) a = "Mit gedrückter Maustaste zeichnen\nMausrad: Strich dicker/dünner";
         else a = "Umschalt: Quadrat / Kreis\nMausrad: Strich dicker/dünner";
@@ -538,6 +574,17 @@ class Palette : Form
                     g.TextRenderingHint = TextRenderingHint.AntiAlias;
                     g.DrawString("T", t, Brushes.White, b / 2 - h * 0.43f, -h * 0.18f);
                 }
+            }
+            else if (w == Werkzeug.Unschaerfe)
+            {
+                int q = h / 4;
+                for (int x = 0; x < 5; x++)
+                    for (int y = 0; y < 4; y++)
+                    {
+                        int grau = 90 + ((x * 3 + y * 5) % 7) * 25;
+                        using (SolidBrush br = new SolidBrush(Color.FromArgb(grau, grau, grau)))
+                            g.FillRectangle(br, (b - 5 * q) / 2 + x * q, y * q, q, q);
+                    }
             }
             else
             {
@@ -879,6 +926,9 @@ class Fenster : Form
 
     Element Treffer(Point p)
     {
+        // Unschärfe liegt unter allem und wird deshalb zuletzt geprüft
+        for (int i = elemente.Count - 1; i >= 0; i--)
+            if (!(elemente[i] is UnschaerfeElement) && elemente[i].Trifft(p)) return elemente[i];
         for (int i = elemente.Count - 1; i >= 0; i--)
             if (elemente[i].Trifft(p)) return elemente[i];
         return null;
@@ -914,7 +964,14 @@ class Fenster : Form
             l.Spitzen = (int)werkzeug - (int)Werkzeug.Linie;
             return l;
         }
-        FormElement x = new FormElement();
+        FormElement x;
+        if (werkzeug == Werkzeug.Unschaerfe)
+        {
+            UnschaerfeElement u = new UnschaerfeElement();
+            u.Quelle = bild;
+            x = u;
+        }
+        else x = new FormElement();
         x.Art = werkzeug;
         x.A = x.B = x.Spitze = p;
         return x;
@@ -950,7 +1007,7 @@ class Fenster : Form
             aktiv = t;
             zieht = t != null;
             FormElement form = t as FormElement;
-            if (form != null)
+            if (form != null && !(form is UnschaerfeElement))
                 foreach (Element u in elemente)
                 {
                     TextElement innen = u as TextElement;
@@ -1094,6 +1151,7 @@ class Fenster : Form
             char c = char.ToLowerInvariant(e.KeyChar);
             if (c == 'm') Waehle(Werkzeug.Auswahl);
             else if (c == 't') Waehle(Werkzeug.Text);
+            else if (c == 'b') Waehle(Werkzeug.Unschaerfe);
             else if (c >= '1' && c <= '7') SetzeFarbe(Farben[c - '1']);
             return;
         }
@@ -1113,6 +1171,7 @@ class Fenster : Form
         Keys k = taste & Keys.KeyCode, mod = taste & Keys.Modifiers;
         int ziffer = k >= Keys.D1 && k <= Keys.D9 ? k - Keys.D1 : -1;
 
+        if (mod == Keys.Alt && k == Keys.B) { Waehle(Werkzeug.Unschaerfe); return true; }
         // Alt+Nr: obere Werkzeugreihe, Strg+Nr: untere, Strg+Umschalt+Nr: Farbe (auch beim Tippen)
         if (mod == Keys.Alt && ziffer >= 0 && ziffer < 6) { Waehle((Werkzeug)ziffer); return true; }
         if (mod == Keys.Control && ziffer >= 0 && ziffer < 6) { Waehle((Werkzeug)(6 + ziffer)); return true; }
@@ -1172,7 +1231,8 @@ class Fenster : Form
     {
         g.DrawImageUnscaled(bild, 0, 0);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        foreach (Element el in elemente) el.Zeichnen(g, marke && el == aktiv);
+        foreach (Element el in elemente) if (el is UnschaerfeElement) el.Zeichnen(g, marke && el == aktiv);
+        foreach (Element el in elemente) if (!(el is UnschaerfeElement)) el.Zeichnen(g, marke && el == aktiv);
         if (marke && Griffziel != null)
             foreach (PointF p in Griffziel.Griffe())
             {
@@ -1234,6 +1294,34 @@ class Fenster : Form
                 }
         }
         return n;
+    }
+
+    // Größter Helligkeitsunterschied in der Mitte eines verwischten Streifenmusters
+    static float Kontrast()
+    {
+        using (Bitmap q = new Bitmap(200, 100))
+        using (Bitmap ziel = new Bitmap(200, 100))
+        {
+            using (Graphics g = Graphics.FromImage(q))
+            {
+                g.Clear(Color.White);
+                for (int x = 0; x < 200; x += 4) g.FillRectangle(Brushes.Black, x, 0, 2, 100);
+            }
+            UnschaerfeElement u = new UnschaerfeElement();
+            u.Stil = new Stil();
+            u.Quelle = q;
+            u.Art = Werkzeug.Unschaerfe;
+            u.B = new Point(200, 100);
+            using (Graphics g = Graphics.FromImage(ziel)) u.Zeichnen(g, false);
+            float min = 1, max = 0;
+            for (int x = 40; x < 160; x++)
+            {
+                float v = ziel.GetPixel(x, 50).GetBrightness();
+                min = Math.Min(min, v);
+                max = Math.Max(max, v);
+            }
+            return max - min;
+        }
     }
 
     public void Probe(string datei, string protokoll)
@@ -1315,6 +1403,16 @@ class Fenster : Form
         int duenn = Zaehle(1, false, false), dick = Zaehle(15, false, false);
         log.Add("Linienstärke verdickt den Text: " + (dick > duenn * 1.2));
         log.Add("Schatten ein/aus wirkt: " + (Zaehle(5, true, true) > 0 && Zaehle(5, false, true) == 0));
+
+        float rest = Kontrast();
+        log.Add("Unschärfe löscht feine Streifen: " + (rest < 0.15f) + " (Restkontrast " + rest.ToString("0.00") + ")");
+        Tippe("b"); log.Add("Taste B wählt Unschärfe: " + (werkzeug == Werkzeug.Unschaerfe));
+        // im Testbild einen Teil der Schriftproben verwischen
+        Ziehe(new Point(10, 405), new Point(180, 510));
+        Abschliessen();
+        Waehle(Werkzeug.Auswahl);
+        Ziehe(new Point((int)r.Feld.X, (int)r.Feld.Y + 60), new Point((int)r.Feld.X, (int)r.Feld.Y + 60));
+        n = elemente.Count;
 
         marke = true;
         using (Bitmap b = new Bitmap(bild.Width, bild.Height))
