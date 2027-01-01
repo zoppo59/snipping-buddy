@@ -63,11 +63,7 @@ Ein gestrichelter Auswahlrahmen mit einem orangefarbenen T und einem Pfeil nach 
 
 ## Sprechblase
 
-1. Linke Maustaste dort drücken, wo die **Spitze** hinzeigen soll, und ziehen.
-2. Zusätzlich die **rechte** Taste drücken und den Kasten aufziehen.
-3. Loslassen und gleich schreiben.
-
-Ohne rechte Taste entsteht an der Loslassstelle ein Kasten in Standardgröße.
+Maustaste dort drücken, wo die **Spitze** hinzeigen soll, zum Platz für den Text ziehen, loslassen und gleich schreiben. Die Blase wächst mit dem Text; an den gelben Punkten lassen sich Größe und Spitze ändern.
 
 Gefüllte Formen werden in der gewählten Farbe ausgemalt, die Deckkraft lässt sich in Prozent einstellen. Zum Verdecken von Geheimnissen 100 % verwenden.
 

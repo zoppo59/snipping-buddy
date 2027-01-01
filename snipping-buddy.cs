@@ -537,7 +537,7 @@ class Palette : Form
         if (tippt) a = "Enter: neue Zeile · Mausrad: Textgröße\nStrg+V: einfügen · Esc: Text fertig";
         else if (w == Werkzeug.Auswahl) a = "Ziehen: verschieben · gelbe Punkte: Größe\nEntf: löschen · Strg+Z: zurück";
         else if (w == Werkzeug.Text) a = "Klicken und schreiben\nMausrad: Textgröße";
-        else if (w == Werkzeug.Sprechblase) a = "Links an der Spitze ziehen, dann rechts\ndazudrücken: Kasten aufziehen";
+        else if (w == Werkzeug.Sprechblase) a = "An der Spitze klicken, ziehen, loslassen\nGelbe Punkte: Größe und Spitze";
         else if (w == Werkzeug.Linie || w == Werkzeug.Pfeil || w == Werkzeug.Doppelpfeil) a = "Umschalt: 45°-Schritte\nMausrad: Strich dicker/dünner";
         else if (w == Werkzeug.Unschaerfe) a = "Bereich aufziehen, er wird verwischt\nMausrad: stärker / schwächer";
         else if (w == Werkzeug.Haken) a = "Klicken setzt ein Häkchen, Aufziehen bestimmt die Größe\nMausrad: Strich";
@@ -797,12 +797,11 @@ class Fenster : Form
     Element aktiv;
     FormElement rahmen; // Sprechblase, deren Text gerade geschrieben wird
     Palette palette;
-    bool marke = true, hinweis = true, platziert;
+    bool marke = true, hinweis = true;
 
     // laufende Mausaktion
     int griff = -1;
     bool zieht, neu;
-    bool kasten, kastenFertig, keinMenue; // Sprechblase: rechte Taste zieht den Kasten auf
     Point letzte;
     readonly List<TextElement> mit = new List<TextElement>();
 
@@ -826,11 +825,10 @@ class Fenster : Form
         m.Items.Add(new ToolStripSeparator());
         m.Items.Add("Aufnehmen", null, delegate { Aufnehmen(); });
         m.Items.Add("Beenden (Esc)", null, delegate { Close(); });
-        m.Opening += delegate(object o, System.ComponentModel.CancelEventArgs a) { if (keinMenue) { a.Cancel = true; keinMenue = false; } };
         ContextMenuStrip = m;
     }
 
-    // Vorschau ohne rechte Taste: ein Kasten in Standardgröße folgt dem Mauszeiger
+    // Sprechblase: die Spitze bleibt am Klickpunkt, ein Kasten in Standardgröße folgt dem Mauszeiger
     static void Standardkasten(FormElement x, Point p)
     {
         x.A = new Point(p.X - 90, p.Y - 40);
@@ -1040,17 +1038,6 @@ class Fenster : Form
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
-        FormElement blase = aktiv as FormElement;
-        if (e.Button == MouseButtons.Right && neu && blase != null && blase.Art == Werkzeug.Sprechblase)
-        {
-            blase.A = blase.B = e.Location;
-            kasten = true;
-            kastenFertig = false;
-            keinMenue = true; // das Loslassen darf kein Kontextmenü öffnen
-            Invalidate();
-            return;
-        }
-        keinMenue = false;
         mit.Clear();
         if (palette != null) palette.FokusWeg();
         Element t = Treffer(e.Location);
@@ -1063,7 +1050,6 @@ class Fenster : Form
 
         marke = true;
         neu = false;
-        kasten = kastenFertig = false;
         letzte = e.Location;
         griff = GriffBei(e.Location);
         if (griff >= 0) return;
@@ -1096,7 +1082,6 @@ class Fenster : Form
             elemente.Add(aktiv);
             neu = !(aktiv is TextElement);
             hinweis = false;
-            if (!platziert && palette != null) { Platziere(PointToScreen(e.Location)); platziert = true; }
         }
         Anzeigen();
     }
@@ -1113,10 +1098,7 @@ class Fenster : Form
             else if (neu && f != null) f.Punkte.Add(e.Location);
             else if (neu && l != null) l.ZieheGriff(1, e.Location, umschalt);
             else if (neu && x != null && x.Art == Werkzeug.Sprechblase)
-            {
-                if (!kasten) Standardkasten(x, e.Location);
-                else if (!kastenFertig) x.B = e.Location;
-            }
+                Standardkasten(x, e.Location);
             else if (neu && x != null)
             {
                 Point p = e.Location;
@@ -1145,8 +1127,7 @@ class Fenster : Form
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
-        // Rechts loslassen legt nur den Kasten fest, fertig ist die Sprechblase mit Links
-        if (e.Button == MouseButtons.Right) { if (kasten) kastenFertig = true; return; }
+        if (e.Button != MouseButtons.Left) return;
         // Ein bloßer Klick ohne Ziehen erzeugt keine Form
         FormElement x = aktiv as FormElement;
         LinienElement l = aktiv as LinienElement;
@@ -1157,18 +1138,8 @@ class Fenster : Form
         }
         if (neu && x != null && x.Art == Werkzeug.Sprechblase)
         {
-            if (!kasten && Math.Abs(e.X - x.Spitze.X) + Math.Abs(e.Y - x.Spitze.Y) < 8) Loeschen(); // bloßer Klick
-            else
-            {
-                // zu kleinen Kasten auf Mindestgröße bringen
-                if (kasten && (x.Feld.Width < 60 || x.Feld.Height < 40))
-                {
-                    Point o = new Point((int)x.Feld.X, (int)x.Feld.Y);
-                    x.B = new Point(o.X + Math.Max(60, (int)x.Feld.Width), o.Y + Math.Max(40, (int)x.Feld.Height));
-                    x.A = o;
-                }
-                Beschrifte(x);
-            }
+            if (Math.Abs(e.X - x.Spitze.X) + Math.Abs(e.Y - x.Spitze.Y) < 8) Loeschen(); // bloßer Klick
+            else Beschrifte(x);
         }
         else if (neu && ((x != null && (x.Feld.Width < 6 || x.Feld.Height < 6)) ||
                     (l != null && Math.Abs(l.A.X - l.B.X) + Math.Abs(l.A.Y - l.B.Y) < 8))) Loeschen();
@@ -1419,15 +1390,10 @@ class Fenster : Form
         Waehle(Werkzeug.Ellipse); SetzeFarbe(Farben[4]); Ziehe(new Point(490, 30), new Point(690, 150));
         Waehle(Werkzeug.Wolke); SetzeFarbe(Farben[3]); Ziehe(new Point(720, 20), new Point(980, 170));
         Waehle(Werkzeug.Sprechblase); SetzeFarbe(Farben[1]); Aendern(delegate(Stil s) { s.Gefuellt = true; });
-        OnMouseDown(new MouseEventArgs(MouseButtons.Left, 1, 70, 350, 0));
-        OnMouseMove(new MouseEventArgs(MouseButtons.Left, 0, 60, 200, 0));
-        OnMouseDown(new MouseEventArgs(MouseButtons.Right, 1, 60, 200, 0));
-        OnMouseMove(new MouseEventArgs(MouseButtons.Left | MouseButtons.Right, 0, 360, 300, 0));
-        OnMouseUp(new MouseEventArgs(MouseButtons.Right, 1, 360, 300, 0));
-        OnMouseUp(new MouseEventArgs(MouseButtons.Left, 1, 360, 300, 0));
+        Ziehe(new Point(70, 350), new Point(210, 240));
         FormElement geste = (FormElement)elemente[elemente.Count - 2];
-        log.Add("Sprechblase: Spitze bleibt, Kasten per rechter Taste: " +
-            (geste.Spitze == new Point(70, 350) && geste.Feld == new RectangleF(60, 200, 300, 100)));
+        log.Add("Sprechblase: Spitze am Klickpunkt, Kasten an der Loslassstelle: " +
+            (geste.Spitze == new Point(70, 350) && geste.Feld == new RectangleF(120, 200, 180, 80)));
         Tippe("In der Blase, die mitwächst mt123");
         Waehle(Werkzeug.Linie); Aendern(delegate(Stil s) { s.Gefuellt = false; }); SetzeFarbe(Farben[0]); Ziehe(new Point(420, 210), new Point(620, 240));
         Waehle(Werkzeug.Pfeil); Ziehe(new Point(420, 260), new Point(620, 300));
@@ -1460,9 +1426,9 @@ class Fenster : Form
         }
         log.Add("Schrift in roter Füllung ist weiß: " + (innenText.Stil.Farbe == Color.White));
         log.Add("Sprechblase öffnet sofort den Text: " + (innenText.Text == "In der Blase, die mitwächst mt123"));
-        log.Add("Blase wächst mit dem Text: " + (blase.Feld.Right > 360));
+        log.Add("Blase wächst mit dem Text: " + (blase.Feld.Right > 300));
         Point vorher = innenText.Ort;
-        Waehle(Werkzeug.Auswahl); Ziehe(new Point(120, 300), new Point(120, 305));
+        Waehle(Werkzeug.Auswahl); Ziehe(new Point(200, 280), new Point(200, 285));
         log.Add("Blase nimmt ihren Text mit: " + (innenText.Ort.Y == vorher.Y + 5));
         Abschliessen();
         Waehle(Werkzeug.Rechteck); Ziehe(new Point(500, 500), new Point(501, 501));
