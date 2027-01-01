@@ -21,6 +21,7 @@ class Stil
     public bool Fett = true;
     public bool Kursiv;
     public bool Gefuellt;
+    public int Deckung = 100;         // Deckkraft der Füllung in Prozent
     public bool Schatten = true; // dunkle Kontur um Text
     public Stil Kopie() { return (Stil)MemberwiseClone(); }
 }
@@ -76,7 +77,7 @@ class TextElement : Element
 
     public override void Zeichnen(Graphics g, bool marke)
     {
-        float dicke = (Stil.Strich - 1) * 0.35f; // Linienstärke 1 = normale Schrift
+        float dicke = (Stil.Strich - 1) * 0.6f; // Linienstärke 1 = normale Schrift
         using (GraphicsPath p = Pfad(marke ? Text + "|" : Text))
         using (SolidBrush b = new SolidBrush(Stil.Farbe))
         {
@@ -196,7 +197,7 @@ class FormElement : Element
             }
             if (Stil.Gefuellt)
             {
-                Color f = Stil.Farbe.GetBrightness() > 0.9f ? Color.FromArgb(30, 33, 38) : Color.White;
+                Color f = Color.FromArgb(Stil.Deckung * 255 / 100, Stil.Farbe);
                 using (SolidBrush b = new SolidBrush(f)) g.FillPath(b, p);
             }
             Umriss(g, p);
@@ -387,7 +388,7 @@ class Palette : Form
     public static readonly string[] Schriften = { "Segoe UI", "Arial", "Times New Roman", "Consolas", "Comic Sans MS", "Impact" };
 
     readonly float f = 1;
-    readonly Label groesse = new Label(), strich = new Label(), hilfe = new Label();
+    readonly Label groesse = new Label(), strich = new Label(), deckung = new Label(), hilfe = new Label();
     readonly List<Tastenlos> alle = new List<Tastenlos>();
     int fokus = -1;
     readonly List<Button> farben = new List<Button>(), werkzeuge = new List<Button>(), schriften = new List<Button>();
@@ -440,10 +441,17 @@ class Palette : Form
         tipp.SetToolTip(fuellen, "Füllung für Formen an/aus");
         fuellen.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Gefuellt = !s.Gefuellt; }); };
 
-        Beschriftung("Strich", 8, 160, 48);
-        Knopf("−", 58, 160, 34, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Strich = Math.Max(1, s.Strich - 1); }); };
-        Anzeige(strich, 94, 160, 40);
-        Knopf("+", 136, 160, 34, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Strich = Math.Min(40, s.Strich + 1); }); };
+        Beschriftung("Strich", 8, 160, 42);
+        Knopf("−", 50, 160, 28, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Strich = Math.Max(1, s.Strich - 1); }); };
+        Anzeige(strich, 78, 160, 26);
+        Knopf("+", 104, 160, 28, 28).Click += delegate { haupt.Aendern(delegate(Stil s) { s.Strich = Math.Min(40, s.Strich + 1); }); };
+
+        Button weniger = Knopf("−", 140, 160, 28, 28);
+        weniger.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Deckung = Math.Max(10, s.Deckung - 10); }); };
+        Anzeige(deckung, 168, 160, 68);
+        Button mehr = Knopf("+", 236, 160, 28, 28);
+        mehr.Click += delegate { haupt.Aendern(delegate(Stil s) { s.Deckung = Math.Min(100, s.Deckung + 10); }); };
+        foreach (Control c in new Control[] { weniger, deckung, mehr }) tipp.SetToolTip(c, "Deckkraft der Füllung");
 
         for (int i = 0; i < Schriften.Length; i++)
         {
@@ -528,7 +536,7 @@ class Palette : Form
         if (tippt) a = "Enter: neue Zeile · Mausrad: Textgröße\nStrg+V: einfügen · Esc: Text fertig";
         else if (w == Werkzeug.Auswahl) a = "Ziehen: verschieben · gelbe Punkte: Größe\nEntf: löschen · Strg+Z: zurück";
         else if (w == Werkzeug.Text) a = "Klicken und schreiben\nMausrad: Textgröße";
-        else if (w == Werkzeug.Sprechblase) a = "Aufziehen, dann gleich schreiben\nGelber Punkt: Zacke · Mausrad: Strich";
+        else if (w == Werkzeug.Sprechblase) a = "Links an der Spitze ziehen, dann rechts\ndazudrücken: Kasten aufziehen";
         else if (w == Werkzeug.Linie || w == Werkzeug.Pfeil || w == Werkzeug.Doppelpfeil) a = "Umschalt: 45°-Schritte\nMausrad: Strich dicker/dünner";
         else if (w == Werkzeug.Unschaerfe) a = "Bereich aufziehen, er wird verwischt\nMausrad: stärker / schwächer";
         else if (w == Werkzeug.Haken) a = "Klicken setzt ein Häkchen, Aufziehen bestimmt die Größe\nMausrad: Strich";
@@ -631,6 +639,7 @@ class Palette : Form
         hilfe.Text = Hinweise(w, tippt);
         groesse.Text = "Text " + (int)s.Groesse;
         strich.Text = ((int)s.Strich).ToString();
+        deckung.Text = "Deck " + s.Deckung + "%";
         for (int i = 0; i < werkzeuge.Count; i++) Markiere(werkzeuge[i], i == (int)w);
         for (int i = 0; i < farben.Count; i++) Markiere(farben[i], Fenster.Farben[i].ToArgb() == s.Farbe.ToArgb());
         for (int i = 0; i < schriften.Count; i++) Markiere(schriften[i], Schriften[i] == s.Schrift);
@@ -792,6 +801,7 @@ class Fenster : Form
     // laufende Mausaktion
     int griff = -1;
     bool zieht, neu;
+    bool kasten, kastenFertig, keinMenue; // Sprechblase: rechte Taste zieht den Kasten auf
     Point letzte;
     readonly List<TextElement> mit = new List<TextElement>();
 
@@ -815,7 +825,15 @@ class Fenster : Form
         m.Items.Add(new ToolStripSeparator());
         m.Items.Add("Aufnehmen", null, delegate { Aufnehmen(); });
         m.Items.Add("Beenden (Esc)", null, delegate { Close(); });
+        m.Opening += delegate(object o, System.ComponentModel.CancelEventArgs a) { if (keinMenue) { a.Cancel = true; keinMenue = false; } };
         ContextMenuStrip = m;
+    }
+
+    // Vorschau ohne rechte Taste: ein Kasten in Standardgröße folgt dem Mauszeiger
+    static void Standardkasten(FormElement x, Point p)
+    {
+        x.A = new Point(p.X - 90, p.Y - 40);
+        x.B = new Point(p.X + 90, p.Y + 40);
     }
 
     // Stil des markierten Elements, sonst der für neue
@@ -826,22 +844,50 @@ class Fenster : Form
 
     public void Aendern(Action<Stil> aenderung)
     {
+        Stil vorher = Aktuell.Kopie();
         aenderung(Aktuell);
-        if (rahmen != null)
-        {
-            aenderung(rahmen.Stil);
-            Anpassen();
-        }
-        // Was am markierten Element eingestellt wird, gilt auch für die nächsten
+        Stil nachher = Aktuell;
+        if (rahmen != null) aenderung(rahmen.Stil);
+
+        // Was sich geändert hat, gilt auch für die nächsten Elemente
         if (aktiv != null)
         {
-            Stil s = aktiv.Stil;
-            stil.Farbe = s.Farbe; stil.Strich = s.Strich; stil.Groesse = s.Groesse; stil.Schrift = s.Schrift;
-            stil.Fett = s.Fett; stil.Kursiv = s.Kursiv;
-            if (aktiv is FormElement) stil.Gefuellt = s.Gefuellt;
-            if (rahmen != null) stil.Gefuellt = rahmen.Stil.Gefuellt;
+            if (nachher.Farbe != vorher.Farbe) stil.Farbe = nachher.Farbe;
+            if (nachher.Strich != vorher.Strich) stil.Strich = nachher.Strich;
+            if (nachher.Groesse != vorher.Groesse) stil.Groesse = nachher.Groesse;
+            if (nachher.Schrift != vorher.Schrift) stil.Schrift = nachher.Schrift;
+            if (nachher.Fett != vorher.Fett) stil.Fett = nachher.Fett;
+            if (nachher.Kursiv != vorher.Kursiv) stil.Kursiv = nachher.Kursiv;
+            if (nachher.Gefuellt != vorher.Gefuellt) stil.Gefuellt = nachher.Gefuellt;
+            if (nachher.Deckung != vorher.Deckung) stil.Deckung = nachher.Deckung;
         }
+
+        bool flaeche = nachher.Farbe != vorher.Farbe || nachher.Gefuellt != vorher.Gefuellt || nachher.Deckung != vorher.Deckung;
+        FormElement form = rahmen != null ? rahmen : aktiv as FormElement;
+        if (form != null && flaeche && (form.Stil.Gefuellt || vorher.Gefuellt))
+            foreach (Element el in elemente)
+            {
+                TextElement t = el as TextElement;
+                if (t != null && form.Feld.Contains(t.Ort)) Textfarbe(form, t.Stil);
+            }
+        Anpassen();
         Anzeigen();
+    }
+
+    // Auf deckender Füllung schwarz oder weiß ohne Schatten, sonst in der Farbe der Form
+    void Textfarbe(FormElement form, Stil text)
+    {
+        Color f = form.Stil.Farbe;
+        if (form.Stil.Gefuellt && form.Stil.Deckung >= 50)
+        {
+            text.Farbe = f.R * 0.299 + f.G * 0.587 + f.B * 0.114 > 140 ? Color.Black : Color.White;
+            text.Schatten = false;
+        }
+        else
+        {
+            text.Farbe = f;
+            text.Schatten = stil.Schatten;
+        }
     }
 
     // Eigener Weg, damit das automatische Aus in gefüllten Formen nicht für neue Texte gilt
@@ -984,6 +1030,17 @@ class Fenster : Form
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
+        FormElement blase = aktiv as FormElement;
+        if (e.Button == MouseButtons.Right && neu && blase != null && blase.Art == Werkzeug.Sprechblase)
+        {
+            blase.A = blase.B = e.Location;
+            kasten = true;
+            kastenFertig = false;
+            keinMenue = true; // das Loslassen darf kein Kontextmenü öffnen
+            Invalidate();
+            return;
+        }
+        keinMenue = false;
         mit.Clear();
         if (palette != null) palette.FokusWeg();
         Element t = Treffer(e.Location);
@@ -996,6 +1053,7 @@ class Fenster : Form
 
         marke = true;
         neu = false;
+        kasten = kastenFertig = false;
         letzte = e.Location;
         griff = GriffBei(e.Location);
         if (griff >= 0) return;
@@ -1019,11 +1077,11 @@ class Fenster : Form
             Abschliessen();
             aktiv = Neues(e.Location);
             aktiv.Stil = stil.Kopie();
-            // Text auf einer gefüllten Form beginnt ohne Schatten
+            // Text auf einer gefüllten Form bekommt eine lesbare Farbe
             if (aktiv is TextElement)
             {
                 foreach (Element u in elemente)
-                    if (u is FormElement && u.Stil.Gefuellt && u.Trifft(e.Location)) aktiv.Stil.Schatten = false;
+                    if (u is FormElement && u.Stil.Gefuellt && u.Trifft(e.Location)) Textfarbe((FormElement)u, aktiv.Stil);
             }
             elemente.Add(aktiv);
             neu = !(aktiv is TextElement);
@@ -1036,7 +1094,7 @@ class Fenster : Form
     protected override void OnMouseMove(MouseEventArgs e)
     {
         bool umschalt = (ModifierKeys & Keys.Shift) != 0;
-        if (e.Button == MouseButtons.Left && aktiv != null)
+        if ((e.Button & MouseButtons.Left) != 0 && aktiv != null)
         {
             FreihandElement f = aktiv as FreihandElement;
             FormElement x = aktiv as FormElement;
@@ -1044,6 +1102,11 @@ class Fenster : Form
             if (griff >= 0) Griffziel.ZieheGriff(griff, e.Location, umschalt);
             else if (neu && f != null) f.Punkte.Add(e.Location);
             else if (neu && l != null) l.ZieheGriff(1, e.Location, umschalt);
+            else if (neu && x != null && x.Art == Werkzeug.Sprechblase)
+            {
+                if (!kasten) Standardkasten(x, e.Location);
+                else if (!kastenFertig) x.B = e.Location;
+            }
             else if (neu && x != null)
             {
                 Point p = e.Location;
@@ -1053,8 +1116,6 @@ class Fenster : Form
                     p = new Point(x.A.X + (p.X < x.A.X ? -s : s), x.A.Y + (p.Y < x.A.Y ? -s : s));
                 }
                 x.B = p;
-                // Zacke der Sprechblase zunächst links unten
-                x.Spitze = new Point((int)x.Feld.X + 10, (int)x.Feld.Bottom + 45);
             }
             else if (zieht)
             {
@@ -1074,6 +1135,8 @@ class Fenster : Form
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
+        // Rechts loslassen legt nur den Kasten fest, fertig ist die Sprechblase mit Links
+        if (e.Button == MouseButtons.Right) { if (kasten) kastenFertig = true; return; }
         // Ein bloßer Klick ohne Ziehen erzeugt keine Form
         FormElement x = aktiv as FormElement;
         LinienElement l = aktiv as LinienElement;
@@ -1082,9 +1145,23 @@ class Fenster : Form
             x.B = new Point(x.A.X + 24, x.A.Y + 20);
             x.A = new Point(x.A.X - 24, x.A.Y - 20);
         }
-        if (neu && ((x != null && (x.Feld.Width < 6 || x.Feld.Height < 6)) ||
+        if (neu && x != null && x.Art == Werkzeug.Sprechblase)
+        {
+            if (!kasten && Math.Abs(e.X - x.Spitze.X) + Math.Abs(e.Y - x.Spitze.Y) < 8) Loeschen(); // bloßer Klick
+            else
+            {
+                // zu kleinen Kasten auf Mindestgröße bringen
+                if (kasten && (x.Feld.Width < 60 || x.Feld.Height < 40))
+                {
+                    Point o = new Point((int)x.Feld.X, (int)x.Feld.Y);
+                    x.B = new Point(o.X + Math.Max(60, (int)x.Feld.Width), o.Y + Math.Max(40, (int)x.Feld.Height));
+                    x.A = o;
+                }
+                Beschrifte(x);
+            }
+        }
+        else if (neu && ((x != null && (x.Feld.Width < 6 || x.Feld.Height < 6)) ||
                     (l != null && Math.Abs(l.A.X - l.B.X) + Math.Abs(l.A.Y - l.B.Y) < 8))) Loeschen();
-        else if (neu && x != null && x.Art == Werkzeug.Sprechblase) Beschrifte(x);
         griff = -1;
         zieht = neu = false;
         Invalidate();
@@ -1095,7 +1172,7 @@ class Fenster : Form
     {
         TextElement t = new TextElement();
         t.Stil = stil.Kopie();
-        if (blase.Stil.Gefuellt) t.Stil.Schatten = false;
+        if (blase.Stil.Gefuellt) Textfarbe(blase, t.Stil);
         t.Ort = new Point((int)blase.Feld.X + 10, (int)blase.Feld.Y + 8);
         elemente.Add(t);
         rahmen = blase;
@@ -1332,7 +1409,15 @@ class Fenster : Form
         Waehle(Werkzeug.Ellipse); SetzeFarbe(Farben[4]); Ziehe(new Point(490, 30), new Point(690, 150));
         Waehle(Werkzeug.Wolke); SetzeFarbe(Farben[3]); Ziehe(new Point(720, 20), new Point(980, 170));
         Waehle(Werkzeug.Sprechblase); SetzeFarbe(Farben[1]); Aendern(delegate(Stil s) { s.Gefuellt = true; });
-        Ziehe(new Point(60, 200), new Point(360, 300));
+        OnMouseDown(new MouseEventArgs(MouseButtons.Left, 1, 70, 350, 0));
+        OnMouseMove(new MouseEventArgs(MouseButtons.Left, 0, 60, 200, 0));
+        OnMouseDown(new MouseEventArgs(MouseButtons.Right, 1, 60, 200, 0));
+        OnMouseMove(new MouseEventArgs(MouseButtons.Left | MouseButtons.Right, 0, 360, 300, 0));
+        OnMouseUp(new MouseEventArgs(MouseButtons.Right, 1, 360, 300, 0));
+        OnMouseUp(new MouseEventArgs(MouseButtons.Left, 1, 360, 300, 0));
+        FormElement geste = (FormElement)elemente[elemente.Count - 2];
+        log.Add("Sprechblase: Spitze bleibt, Kasten per rechter Taste: " +
+            (geste.Spitze == new Point(70, 350) && geste.Feld == new RectangleF(60, 200, 300, 100)));
         Tippe("In der Blase, die mitwächst mt123");
         Waehle(Werkzeug.Linie); Aendern(delegate(Stil s) { s.Gefuellt = false; }); SetzeFarbe(Farben[0]); Ziehe(new Point(420, 210), new Point(620, 240));
         Waehle(Werkzeug.Pfeil); Ziehe(new Point(420, 260), new Point(620, 300));
@@ -1363,6 +1448,7 @@ class Fenster : Form
             if (innenText == null && u is TextElement) innenText = (TextElement)u;
             if (u is FormElement && ((FormElement)u).Art == Werkzeug.Sprechblase) blase = (FormElement)u;
         }
+        log.Add("Schrift in roter Füllung ist weiß: " + (innenText.Stil.Farbe == Color.White));
         log.Add("Sprechblase öffnet sofort den Text: " + (innenText.Text == "In der Blase, die mitwächst mt123"));
         log.Add("Blase wächst mit dem Text: " + (blase.Feld.Right > 360));
         Point vorher = innenText.Ort;
@@ -1401,6 +1487,7 @@ class Fenster : Form
         Ziehe(new Point((int)r.Feld.X, (int)r.Feld.Y + 60), new Point((int)r.Feld.X, (int)r.Feld.Y + 60));
 
         int duenn = Zaehle(1, false, false), dick = Zaehle(15, false, false);
+        log.Add("Stärke wirkt auch ohne Schatten je Schritt: " + (Zaehle(7, false, false) > Zaehle(5, false, false) * 1.08));
         log.Add("Linienstärke verdickt den Text: " + (dick > duenn * 1.2));
         log.Add("Schatten ein/aus wirkt: " + (Zaehle(5, true, true) > 0 && Zaehle(5, false, true) == 0));
 

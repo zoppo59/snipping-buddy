@@ -61,6 +61,16 @@ Möglich sind `Strg`+`Alt`, `Strg`+`Umschalt` oder `F1`–`F12`. Kombinationen w
 
 Ein gestrichelter Auswahlrahmen mit einem orangefarbenen T und einem Pfeil nach rechts. `icon-zeichnen.ps1` erzeugt daraus die Datei `icon.ico`. Zeigt Windows nach einem Update noch das alte Bild, liegt das am Symbol-Zwischenspeicher: ab- und wieder anmelden, an der Taskleiste lösen und neu anheften.
 
+## Sprechblase
+
+1. Linke Maustaste dort drücken, wo die **Spitze** hinzeigen soll, und ziehen.
+2. Zusätzlich die **rechte** Taste drücken und den Kasten aufziehen.
+3. Loslassen und gleich schreiben.
+
+Ohne rechte Taste entsteht an der Loslassstelle ein Kasten in Standardgröße.
+
+Gefüllte Formen werden in der gewählten Farbe ausgemalt, die Deckkraft lässt sich in Prozent einstellen. Zum Verdecken von Geheimnissen 100 % verwenden.
+
 ## Bedienung
 
 | Taste | Wirkung |
