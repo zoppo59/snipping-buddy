@@ -14,6 +14,16 @@ Kleines Windows-Werkzeug, um **vor** der Aufnahme auf den Bildschirm zu schreibe
 - **Kein Hintergrundprozess**, kein Autostart, kein Symbol im Infobereich: Das Werkzeug läuft nur, solange du es benutzt
 - Auch das Tastenkürzel braucht nichts im Hintergrund, Windows selbst startet das Programm
 
+## Kompatibilität und Weitergabe
+
+**Keine Installation nötig.** `snipping-buddy.exe` lässt sich einfach auf einen anderen Windows-Rechner kopieren und per Doppelklick starten. Alles Nötige bringt Windows mit.
+
+- **Windows:** Windows 11 oder Windows 10 ab Version 2004. Bei älteren Versionen wäre vermutlich die Palette mit auf dem Screenshot (dort nicht getestet).
+- **Snipping Tool:** muss für die Aufnahme vorhanden sein.
+- **Warnung beim ersten Start:** Kommt die Datei aus dem Internet (Download, Mail), meldet Windows womöglich „Der Computer wurde durch Windows geschützt“. Dann **Weitere Informationen** → **Trotzdem ausführen**. Die Datei ist nicht signiert.
+- **Tastenkürzel:** wird nicht mitkopiert, sondern auf jedem Rechner einmal über **Tastenkürzel …** eingestellt. Die Desktop-Verknüpfung legt das Werkzeug dabei selbst an.
+- **Ablageort:** die `.exe` an ihren endgültigen Platz legen, **bevor** das Kürzel eingestellt oder sie angeheftet wird. Nach einem Verschieben zeigen Verknüpfung und Taskleiste ins Leere.
+
 ## Bauen
 
 Kein Zusatzprogramm nötig, der C#-Compiler von Windows genügt:
